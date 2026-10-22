@@ -5,19 +5,19 @@ import ShieldingCanvas from './ShieldingCanvas'
 import ShieldingCalculationPanel from './ShieldingCalculationPanel'
 import { ShieldingLayerFields, WallShielding, RoomShielding } from './ShieldingBarrierEditor'
 import { addShieldingLayer, newShieldingLayer, removeShieldingGroup, removeShieldingLayer, roomShieldingGroups, shieldedWallCount, shieldingSummary, updateShieldingGroup, updateShieldingLayer } from '../../utils/shieldingBarriers'
-import { NcrpPresetSelector, NcrpOccupancySelector, CsnPresetSelector, CsnOccupancySelector } from './ShieldingDefaults'
+import { NcrpPresetSelector, NcrpOccupancySelector, CsnPresetSelector, CsnOccupancySelector, applyNcrpPresetNamed, equipmentName, pointEquipmentInfo } from './ShieldingDefaults'
 import { emptyScene, newHistory, commitScene, undoScene, redoScene, scaleScene, updateEntity, removeEntity } from '../../utils/shieldingScene'
 import { distanceMeters, createCalibration, classifyPrimary, validateWorkloadDistribution, segmentIntersection } from '../../utils/shieldingGeometry'
 import { checkPlanFile, loadPlanImage, openPlanPdf, renderPlanPdf, rotatePlanImage } from '../../utils/shieldingFiles'
 import { evaluateShielding } from '../../utils/shieldingCalculations'
-import { createShieldingConfiguration, createShieldingPoint, allocateNcrpPatients, applyNcrpPreset, applyNcrpOccupancy } from '../../utils/shieldingPresets'
+import { DEFAULT_POINT_NCRP_PRESET, configurationGeometry, createShieldingConfiguration, createShieldingPoint, allocateNcrpPatients, applyNcrpOccupancy, ncrpPresetLabel, ncrpPresetsForGeometry } from '../../utils/shieldingPresets'
 import '../../styles/shielding.css'
 
 const TOOLS = [
   ['select', 'cursor', 'Seleccionar', 'V'], ['pan', 'arrows-move', 'Mover vista', 'H'],
   ['rectangle', 'bounding-box', 'Sala rectangular', 'R'], ['room', 'pentagon', 'Sala poligonal', ''],
   ['wall', 'slash-lg', 'Pared', 'W'], ['barrier', 'shield-shaded', 'Barrera blindada', 'B'], ['door', 'door-open', 'Puerta', ''], ['window', 'window', 'Ventana', ''],
-  ['configuration', 'broadcast', 'Orientación del equipo', 'E'], ['point', 'geo-alt', 'Punto de cálculo', 'P'],
+  ['configuration', 'broadcast', 'Orientación del equipo', 'E'], ['equipment', 'bullseye', 'Equipo sin haz en planta', 'T'], ['point', 'geo-alt', 'Punto de cálculo', 'P'],
   ['measure', 'rulers', 'Medir', 'M'], ['calibrate', 'arrows-expand', 'Calibrar escala', ''],
 ]
 const INSTRUCTIONS = {
@@ -25,8 +25,21 @@ const INSTRUCTIONS = {
   rectangle: 'Marca dos esquinas opuestas de la sala.', room: 'Marca los vértices de la sala. Pulsa Cerrar sala al terminar.',
   wall: 'Marca el inicio y el final de la pared.', barrier: 'Elige material y espesor en el panel y marca los dos extremos de la barrera.', door: 'Marca los dos extremos de la puerta.', window: 'Marca los dos extremos de la ventana.',
   configuration: 'Marca el foco y después la entrada del haz en el paciente. Ambos puntos definen la dirección. El perfil NCRP se carga automáticamente.', point: 'Pulsa donde quieras evaluar la radiación. Ocupación inicial NCRP: T = 1, editable.',
+  equipment: 'Pulsa en el isocentro del TC, en el soporte de la mama del mamógrafo o sobre el paciente en la mesa del telemando. La primaria queda interceptada por el receptor o el gantry, o va al suelo: no se evalúa, solo la secundaria desde ese punto.',
   patient: 'Marca dónde entra el haz en el paciente para esta orientación.', measure: 'Marca dos puntos para medir su distancia.', calibrate: 'Marca los extremos de una distancia conocida del plano.',
 }
+// Equipment without a primary beam in the plan. The telemando choice is UI-only: it creates the two tubes of an
+// R&F room (fluoroscopy and a vertical radiographic tube) at one position in a single history step.
+const TELEMANDO = 'telemando'
+const TELEMANDO_PRESETS = ['rf-fluoroscopy', 'rf-radiographic']
+const EQUIPMENT_ORDER = ['ct', 'mammography', TELEMANDO, ...TELEMANDO_PRESETS, 'rad-other']
+const POINT_PRESETS = ncrpPresetsForGeometry('point')
+const equipmentRank = id => EQUIPMENT_ORDER.indexOf(id) < 0 ? EQUIPMENT_ORDER.length : EQUIPMENT_ORDER.indexOf(id)
+const EQUIPMENT_OPTIONS = [
+  ...POINT_PRESETS.map(preset => ({ id: preset.id, label: ncrpPresetLabel(preset, 'point') })),
+  ...(TELEMANDO_PRESETS.every(id => POINT_PRESETS.some(preset => preset.id === id)) ? [{ id: TELEMANDO, label: 'Telemando · escopia + grafía vertical' }] : []),
+].sort((a, b) => equipmentRank(a.id) - equipmentRank(b.id))
+const isPointEquipment = configuration => configurationGeometry(configuration) === 'point'
 const INITIAL_VIEW = { x: -1, y: -1, width: 12, height: 8 }
 const fmt = v => Number.isFinite(v) ? v.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '—'
 const numeric = value => value === '' || value == null ? NaN : Number(value)
@@ -53,6 +66,7 @@ export default function ShieldingWorkspace() {
   const [message, setMessage] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const [realLength, setRealLength] = useState(''), [results, setResults] = useState(null)
   const [barrierLayer, setBarrierLayer] = useState({ material: 'lead', thickness_mm: '' })
+  const [equipmentChoice, setEquipmentChoice] = useState(DEFAULT_POINT_NCRP_PRESET)
   const [pdfChoice, setPdfChoice] = useState(null), [pdfPage, setPdfPage] = useState(1)
   const svgRef = useRef(null), fileRef = useRef(null), drag = useRef(null), nextId = useRef(1)
   const modalRef = useRef(null)
@@ -60,11 +74,16 @@ export default function ShieldingWorkspace() {
   const importController = useRef(null)
   const id = prefix => `${prefix}-${nextId.current++}`
   const commit = useCallback(next => { setHistory(h => commitScene(h, next)); setResults(null); setError('') }, [])
-  const chooseTool = next => { setTool(next); setDraft([]); setRealLength(''); setMessage(''); setError('') }
+  // The equipment type is chosen in the Equipo step's card, so leaving Resultados keeps that card in view.
+  const chooseTool = next => { setTool(next); setDraft([]); setRealLength(''); setMessage(''); setError(''); if (next === 'equipment') setStep(s => s === 'Resultados' ? 'Equipo' : s) }
   const collection = { wall: 'walls', room: 'rooms', point: 'points', configuration: 'configurations' }[selection?.type]
   const selected = collection ? scene[collection].find(e => e.id === selection.id) : null
   const activeConfiguration = selection?.type === 'configuration' ? selected : scene.configurations[0]
-  const distribution = validateWorkloadDistribution(scene.configurations.map(c => ({ ...c, usePercent: numeric(c.usePercent) })))
+  const selectedEquipment = selection?.type === 'configuration' && selected && isPointEquipment(selected) ? pointEquipmentInfo(selected.ncrp?.preset_id) : null
+  // CSN workload is shared only by drawn beams; equipment without a beam in the plan has no percentage.
+  const beamConfigurations = scene.configurations.filter(c => !isPointEquipment(c))
+  const equipmentCount = scene.configurations.length - beamConfigurations.length
+  const distribution = validateWorkloadDistribution(beamConfigurations.map(c => ({ ...c, usePercent: numeric(c.usePercent) })))
   const undo = () => { setHistory(undoScene); setResults(null); setSelection(null); setDraft([]); setPreviewScene(null) }
   const redo = () => { setHistory(redoScene); setResults(null); setSelection(null); setDraft([]); setPreviewScene(null) }
   const patchSelected = patch => selected && commit(updateEntity(scene, selection.type, selected.id, patch))
@@ -114,7 +133,9 @@ export default function ShieldingWorkspace() {
     return { x: point.x, y: point.y }
   }
   const fit = (s = scene) => {
-    const points = [...s.walls.flatMap(w => [w.start, w.end]), ...s.rooms.flatMap(r => r.vertices), ...s.points, ...s.configurations.flatMap(c => [c.source, c.target, ...(c.patient ? [c.patient] : [])])]
+    const points = [...s.walls.flatMap(w => [w.start, w.end]), ...s.rooms.flatMap(r => r.vertices), ...s.points,
+      // Point equipment has no source or target: only the positions that exist are bounds.
+      ...s.configurations.flatMap(c => [c.source, c.target, c.patient].filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)))]
     if (s.background) points.push({ x: 0, y: 0 }, { x: s.background.width, y: s.background.height })
     if (!points.length) return setViewBox(INITIAL_VIEW)
     const xs = points.map(p => p.x), ys = points.map(p => p.y)
@@ -151,7 +172,20 @@ export default function ShieldingWorkspace() {
     if (tool === 'point') {
       const point = createShieldingPoint({ id: id('point'), name: `P${scene.points.length + 1}`, ...p, csnPresetId: scene.csnPresetId })
       commit({ ...scene, points: [...scene.points, point] }); setSelection({ type: 'point', id: point.id }); chooseTool('select')
-      setMessage(scene.configurations.length ? `${point.name} añadido. Pulsa «Calcular» para ver la dosis con NCRP por defecto.` : `${point.name} añadido. Falta dibujar una orientación del equipo (E).`); return
+      setMessage(scene.configurations.length ? `${point.name} añadido. Pulsa «Calcular» para ver la dosis con NCRP por defecto.` : `${point.name} añadido. Falta dibujar una orientación (E) o colocar un equipo sin haz en planta (T).`); return
+    }
+    if (tool === 'equipment') {
+      // One click, one history step: the telemando creates both of its tubes together, so one Deshacer removes both.
+      try {
+        const presetIds = equipmentChoice === TELEMANDO ? TELEMANDO_PRESETS : [equipmentChoice]
+        const created = presetIds.reduce((list, presetId) => [...list, createShieldingConfiguration({ id: id('configuration'),
+          name: equipmentName(pointEquipmentInfo(presetId).name, [...scene.configurations, ...list]), geometry: 'point', position: p,
+          ncrpPresetId: presetId, csnPresetId: scene.csnPresetId })], [])
+        commit(allocateCsnWorkload(allocateNcrpPatients({ ...scene, configurations: [...scene.configurations, ...created] })))
+        setSelection({ type: 'configuration', id: created[0].id }); setStep('Equipo'); chooseTool('select')
+        setMessage(`${created.map(c => c.name).join(' y ')} ${created.length > 1 ? 'añadidos' : 'añadido'} sin haz en planta: solo se evalúa su secundaria desde ese punto. ${scene.points.length ? 'Pulsa «Calcular» o añade más puntos (P).' : 'Ahora coloca un punto de cálculo (P).'}${created.some(c => pointEquipmentInfo(c.ncrp.preset_id).ct) ? ' Las exploraciones y los DLP iniciales del TC son el ejemplo de NCRP: sustitúyelos por los de tu centro.' : ''}`)
+      } catch (e) { setError(e.message) }
+      return
     }
     if (tool === 'patient') {
       if (selection?.type !== 'configuration' || !selected) return
@@ -168,7 +202,7 @@ export default function ShieldingWorkspace() {
         addRoom([start, { x: p.x, y: start.y }, p, { x: start.x, y: p.y }]); return
       }
       if (tool === 'configuration') {
-        const configuration = createShieldingConfiguration({ id: id('configuration'), name: `Orientación ${scene.configurations.length + 1}`, source: start, target: p, csnPresetId: scene.csnPresetId })
+        const configuration = createShieldingConfiguration({ id: id('configuration'), name: `Orientación ${beamConfigurations.length + 1}`, source: start, target: p, csnPresetId: scene.csnPresetId })
         commit(allocateCsnWorkload(allocateNcrpPatients({ ...scene, configurations: [...scene.configurations, configuration] }))); setSelection({ type: 'configuration', id: configuration.id }); setStep('Equipo')
         chooseTool('select'); setMessage(`${configuration.name} añadida con valores NCRP por defecto. ${scene.points.length ? 'Pulsa «Calcular» o añade más puntos (P).' : 'Ahora coloca un punto de cálculo (P).'}`); return
       } else {
@@ -208,8 +242,12 @@ export default function ShieldingWorkspace() {
     if (d.selection.type === 'point') patch = shifted(entity)
     else if (d.selection.type === 'wall') patch = d.handle ? { [d.handle]: p } : { start: shifted(entity.start), end: shifted(entity.end) }
     else if (d.selection.type === 'configuration') {
-      patch = d.handle ? { [d.handle]: p } : { source: shifted(entity.source), target: shifted(entity.target), patient: shifted(entity.patient) }
-      if (entity.patientFollowsTarget && ['target', 'patient'].includes(d.handle)) patch = { target: p, patient: p }
+      // Equipment without a beam has no source or target: its body and its handle move only `patient`.
+      if (isPointEquipment(entity)) patch = { patient: d.handle ? p : shifted(entity.patient) }
+      else {
+        patch = d.handle ? { [d.handle]: p } : { source: shifted(entity.source), target: shifted(entity.target), patient: shifted(entity.patient) }
+        if (entity.patientFollowsTarget && ['target', 'patient'].includes(d.handle)) patch = { target: p, patient: p }
+      }
     }
     else patch = { vertices: entity.vertices.map((v, index) => d.handle ? d.handle === `vertex:${index}` ? p : v : shifted(v)) }
     let next = updateEntity(d.scene, d.selection.type, entity.id, patch)
@@ -265,11 +303,26 @@ export default function ShieldingWorkspace() {
   }
   const calculate = () => {
     setStep('Resultados')
-    try { setResults(evaluateShielding(scene)); setMessage('Cálculo hecho: el total semanal aparece junto a cada punto. Cualquier cambio lo invalida.') } catch (e) { setError(e.message) }
+    try {
+      const next = evaluateShielding(scene)
+      setResults(next)
+      setMessage(next.shielding?.declaredBarrierCount > 0
+        ? 'Cálculo hecho: junto a cada punto aparece el total semanal con el blindaje declarado; Resultados muestra también el total sin blindaje. Cualquier cambio lo invalida.'
+        : 'Cálculo hecho: el total semanal aparece junto a cada punto. Cualquier cambio lo invalida.')
+    } catch (e) { setError(e.message) }
   }
   const canCalculate = scene.calibrated && scene.configurations.length > 0 && scene.points.length > 0
-  const pointLabels = Object.fromEntries((results?.points || []).map(p => [p.pointId,
-    `NCRP ${shortDose(p.ncrp?.total_mGy_per_week)} · CSN ${shortDose(p.csn?.total_mGy_per_week)} mGy/sem`]))
+  // With declared layers the plan shows the shielded totals and says so. A shielded total that cannot be computed is
+  // «—» and the label says the shielding is pending; without layers the label is the unshielded one, as before.
+  const withLayers = (results?.shielding?.declaredBarrierCount ?? 0) > 0
+  const pointLabel = p => {
+    const total = method => withLayers ? method?.shielded?.total_mGy_per_week : method?.total_mGy_per_week
+    const methods = [p.ncrp, p.csn]
+    const pending = withLayers && methods.some(m => Number.isFinite(m?.total_mGy_per_week) && !Number.isFinite(m?.shielded?.total_mGy_per_week))
+    const shown = withLayers && methods.some(m => Number.isFinite(m?.shielded?.total_mGy_per_week))
+    return `NCRP ${shortDose(total(p.ncrp))} · CSN ${shortDose(total(p.csn))} mGy/sem${pending ? ' · blindaje pendiente' : shown ? ' · con blindaje' : ''}`
+  }
+  const pointLabels = Object.fromEntries((results?.points || []).map(p => [p.pointId, pointLabel(p)]))
   const allEntities = [...scene.rooms.map(e => ({ ...e, type: 'room' })), ...scene.configurations.map(e => ({ ...e, type: 'configuration' })), ...scene.points.map(e => ({ ...e, type: 'point' })), ...scene.walls.map(e => ({ ...e, type: 'wall' }))]
   return <div className="sh-workspace">
     <header className="sh-header">
@@ -298,11 +351,20 @@ export default function ShieldingWorkspace() {
         {step === 'Resultados' ? <ShieldingCalculationPanel scene={scene} onChangeScene={commit} results={results} onCalculate={calculate} /> : <>
           {tool === 'calibrate' && <section className="sh-card sh-calibration"><h3>{icon('arrows-expand')} Calibrar el plano</h3><p>Marca dos puntos cuya separación real conozcas.</p><div className="sh-calibration-steps"><span className={draft.length ? 'done' : ''}>1 · Primer punto</span><span className={draft.length === 2 ? 'done' : ''}>2 · Segundo punto</span></div><NumberField label="Distancia real (m)" value={realLength} onChange={setRealLength} min="0" /><button className="sh-button sh-button-primary" disabled={draft.length !== 2 || !realLength} onClick={applyCalibration}>Aplicar escala</button>{scene.calibrated && hasWork(scene) && <small>Al recalibrar cambiarán todas las medidas de la escena. Puedes deshacerlo.</small>}</section>}
           {tool === 'barrier' && <section className="sh-card"><h3>{icon('shield-shaded')} Nueva barrera blindada</h3><p className="sh-help">Cada barrera que dibujes nacerá con esta capa. Puedes añadir más capas al seleccionarla.</p><ShieldingLayerFields layer={barrierLayer} context="nueva barrera" onChange={patch => setBarrierLayer(l => ({ ...l, ...patch }))} /></section>}
+          {tool === 'equipment' && <section className="sh-card sh-equipment-tool"><h3>{icon('bullseye')} Equipo sin haz en planta</h3>
+            <p className="sh-help">Evalúa solo la radiación secundaria desde el punto que marques: el isocentro del TC, el soporte de la mama o el paciente sobre la mesa. La primaria no viaja en la planta, por eso no hay foco ni dirección.</p>
+            <label className="sh-field"><span>Tipo de equipo</span>
+              <select aria-label="Tipo de equipo sin haz en planta" value={equipmentChoice} onChange={e => setEquipmentChoice(e.target.value)}>
+                {EQUIPMENT_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+              </select></label>
+            {equipmentChoice === TELEMANDO && <small>Crea dos equipos en el mismo punto: la escopia y la grafía con haz vertical. Después se mueven y se editan por separado; un solo «Deshacer» retira los dos.</small>}
+          </section>}
           {tool === 'measure' && draft.length === 2 && <section className="sh-card"><h3>Distancia medida</h3><strong className="sh-measure">{fmt(distanceMeters(...draft))} {scene.calibrated ? 'm' : 'unidades sin calibrar'}</strong></section>}
           {selected && <section className="sh-card sh-properties">
-            <span className="sh-tag">{selection.type === 'configuration' ? 'Equipo RX · orientación' : selection.type === 'point' ? 'Punto de cálculo' : selection.type === 'room' ? 'Recinto' : selected.kind === 'door' ? 'Puerta' : selected.kind === 'window' ? 'Ventana' : 'Pared'}</span>
-            <Field label={selection.type === 'configuration' ? 'Nombre de la orientación' : 'Nombre'} value={selected.name} onChange={name => patchSelected({ name })} />
+            <span className="sh-tag">{selection.type === 'configuration' ? selectedEquipment ? `Equipo RX · ${selectedEquipment.modality}` : 'Equipo RX · orientación' : selection.type === 'point' ? 'Punto de cálculo' : selection.type === 'room' ? 'Recinto' : selected.kind === 'door' ? 'Puerta' : selected.kind === 'window' ? 'Ventana' : 'Pared'}</span>
+            <Field label={selection.type === 'configuration' ? selectedEquipment ? 'Nombre del equipo' : 'Nombre de la orientación' : 'Nombre'} value={selected.name} onChange={name => patchSelected({ name })} />
             {selection.type === 'wall' && <p className="sh-property-value">Longitud <strong>{fmt(distanceMeters(selected.start, selected.end))} m</strong></p>}
+            {selection.type === 'wall' && (selected.kind === 'door' || selected.kind === 'window') && <p className="sh-help sh-opening-hint">{selected.kind === 'door' ? 'La puerta' : 'La ventana'} sustituye a la pared en su hueco: declara aquí su propio blindaje; si no, el hueco cuenta como sin blindaje.</p>}
             {selection.type === 'wall' && <WallShielding wall={selected}
               onAdd={() => commit(addShieldingLayer(scene, [selected.id], {}, () => id('layer')))}
               onUpdate={(layerId, patch) => commit(updateShieldingLayer(scene, selected.id, layerId, patch))}
@@ -313,8 +375,18 @@ export default function ShieldingWorkspace() {
               onUpdateGroup={(groupId, patch) => commit(updateShieldingGroup(scene, groupId, patch))}
               onRemoveGroup={groupId => commit(removeShieldingGroup(scene, groupId))}
               onSelectWall={wallId => setSelection({ type: 'wall', id: wallId })} />}
-            {selection.type === 'configuration' && <>
-              <NcrpPresetSelector configuration={selected} onApply={presetId => commit(applyNcrpPreset(scene, selected.id, presetId))} />
+            {selectedEquipment && <>
+              <NcrpPresetSelector configuration={selected} onApply={presetId => commit(applyNcrpPresetNamed(scene, selected.id, presetId))} />
+              <div className="sh-two-fields">
+                <NumberField label="X del equipo (m)" value={selected.patient?.x} onChange={x => { if (selected.patient && x !== '' && Number.isFinite(Number(x))) patchSelected({ patient: { ...selected.patient, x: Number(x) } }) }} />
+                <NumberField label="Y del equipo (m)" value={selected.patient?.y} onChange={y => { if (selected.patient && y !== '' && Number.isFinite(Number(y))) patchSelected({ patient: { ...selected.patient, y: Number(y) } }) }} />
+              </div>
+              {selectedEquipment.note && <p className="sh-help">{selectedEquipment.note}</p>}
+              <p className="sh-help">Solo se evalúa la secundaria desde esta posición: isocentro del TC, soporte de la mama o paciente sobre la mesa. Arrastra su marcador para corregirla.</p>
+              <small>CSN 5.11 no se aplica a este equipo en el taller: el método CSN queda pendiente y el equipo no entra en el reparto de carga CSN.</small>
+            </>}
+            {selection.type === 'configuration' && !selectedEquipment && <>
+              <NcrpPresetSelector configuration={selected} onApply={presetId => commit(applyNcrpPresetNamed(scene, selected.id, presetId))} />
               <div className="sh-two-fields"><NumberField label="Carga de trabajo (%)" value={selected.usePercent} onChange={usePercent => patchSelected({ usePercent, usePercentMode: 'manual' })} min="0" max="100" /><NumberField label="Apertura del haz en planta (°)" value={selected.apertureDeg} onChange={apertureDeg => patchSelected({ apertureDeg, apertureMode: 'manual' })} min="0" max="179.99" /></div>
               <p className="sh-help">El porcentaje solo reparte la carga CSN. NCRP ya tiene pacientes y coeficientes iniciales; puedes editarlos en Resultados.</p>
               <p className="sh-help">La apertura inicial se estima con el ancho del campo de referencia (43 cm en tórax; cuadrado equivalente en otros perfiles). Es una hipótesis geométrica editable, no una apertura universal de NCRP.</p>
@@ -327,19 +399,25 @@ export default function ShieldingWorkspace() {
               <NumberField label="Ocupación CSN (T)" value={selected.csn_occupancy} min="0" max="1" onChange={csn_occupancy => patchSelected({ csn_occupancy, csn_occupancy_type: 'manual' })} />
               <NcrpOccupancySelector point={selected} onChange={type => patchSelected(applyNcrpOccupancy(selected, type))} />
               <NumberField label="Ocupación NCRP (T)" value={selected.ncrp_occupancy} min="0" max="1" onChange={ncrp_occupancy => patchSelected({ ncrp_occupancy, ncrp_occupancy_type: 'manual' })} />
-              <div className="sh-point-radiation"><h4>Radiación en este punto</h4>{scene.configurations.map(c => { const state = classifyPrimary(selected, { ...c, apertureDeg: numeric(c.apertureDeg) }); return <div key={c.id}><span>{c.name}</span><strong className={`sh-state-${state.status}`}>{state.status === 'inside' ? 'Primaria en planta' : state.status === 'outside' ? 'Fuera del haz en planta' : 'Haz por definir'}</strong></div> })}<p>Dispersión y fuga se evalúan en todas las orientaciones. Las paredes no eliminan una contribución por sí solas.</p></div>
+              <div className="sh-point-radiation"><h4>Radiación en este punto</h4>{scene.configurations.map(c => {
+                if (isPointEquipment(c)) return <div key={c.id}><span>{c.name}</span><strong className="sh-state-point">Equipo sin haz en planta</strong><small className="sh-point-note">{pointEquipmentInfo(c.ncrp?.preset_id).note}</small></div>
+                const state = classifyPrimary(selected, { ...c, apertureDeg: numeric(c.apertureDeg) }); return <div key={c.id}><span>{c.name}</span><strong className={`sh-state-${state.status}`}>{state.status === 'inside' ? 'Primaria en planta' : state.status === 'outside' ? 'Fuera del haz en planta' : 'Haz por definir'}</strong></div> })}<p>Dispersión y fuga se evalúan en todas las orientaciones{equipmentCount ? ' y en cada equipo sin haz en planta' : ''}. Las paredes no eliminan una contribución por sí solas.</p></div>
             </>}
-            <button className="sh-delete" onClick={removeSelected}>{icon('trash3')} Eliminar {selection.type === 'configuration' ? 'orientación' : 'elemento'}</button>
+            <button className="sh-delete" onClick={removeSelected}>{icon('trash3')} Eliminar {selection.type === 'configuration' ? selectedEquipment ? 'equipo' : 'orientación' : 'elemento'}</button>
           </section>}
-          {step === 'Plano' && !selected && tool !== 'calibrate' && <section className="sh-card"><Field label="Nombre de la sala" value={scene.name} onChange={name => commit({ ...scene, name })} /><h3>Un plano, tres pasos</h3><ol className="sh-checklist"><li className={scene.background ? 'done' : ''}><b>Abre o dibuja</b><span>Tu plano como fondo, o una sala desde cero.</span></li><li className={scene.calibrated ? 'done' : ''}><b>Comprueba la escala</b><span>{scene.background ? 'Usa una distancia conocida.' : 'La cuadrícula en blanco ya está en metros.'}</span></li><li className={scene.configurations.length ? 'done' : ''}><b>Sitúa el equipo</b><span>Añade sus orientaciones y puntos de cálculo.</span></li></ol></section>}
+          {step === 'Plano' && !selected && tool !== 'calibrate' && <section className="sh-card"><Field label="Nombre de la sala" value={scene.name} onChange={name => commit({ ...scene, name })} /><h3>Un plano, tres pasos</h3><ol className="sh-checklist"><li className={scene.background ? 'done' : ''}><b>Abre o dibuja</b><span>Tu plano como fondo, o una sala desde cero.</span></li><li className={scene.calibrated ? 'done' : ''}><b>Comprueba la escala</b><span>{scene.background ? 'Usa una distancia conocida.' : 'La cuadrícula en blanco ya está en metros.'}</span></li><li className={scene.configurations.length ? 'done' : ''}><b>Sitúa el equipo</b><span>Dibuja sus orientaciones (E) o coloca un equipo sin haz en planta (T), y añade puntos de cálculo.</span></li></ol></section>}
           {scene.background && <section className="sh-card"><h3>{icon('image')} Plano de fondo</h3><p className="sh-file-name">{scene.background.name}</p><label className="sh-range">Opacidad<input aria-label="Opacidad del plano" type="range" min="0" max="1" step=".05" value={backgroundOpacity} onChange={e => setBackgroundOpacity(Number(e.target.value))} /></label>{!scene.calibrated && <button className="sh-button sh-button-secondary" disabled={busy} onClick={rotate}>{icon('arrow-clockwise')} Girar 90°</button>}<button className="sh-text-button" onClick={() => chooseTool('calibrate')}>Volver a calibrar</button></section>}
           {(step === 'Equipo' || scene.configurations.length > 0) && <section className="sh-card"><CsnPresetSelector scene={scene} onApply={presetId => commit(applyCsnPreset(scene, presetId))} /></section>}
-          {(step === 'Equipo' || scene.configurations.length > 0) && <section className="sh-card"><div className="sh-card-heading"><h3>Un equipo, varias orientaciones</h3><button aria-label="Añadir orientación" onClick={() => chooseTool('configuration')}>{icon('plus-lg')}</button></div><p className="sh-help">Dibuja el foco y la entrada al paciente de cada posición. NCRP carga sus valores iniciales automáticamente.</p>{scene.configurations.map(c => <button key={c.id} className={`sh-orientation ${selection?.id === c.id ? 'is-active' : ''}`} onClick={() => { setSelection({ type: 'configuration', id: c.id }); chooseTool('select') }}><span>{icon('broadcast')} {c.name}</span><b>{c.usePercent === '' ? '—' : c.usePercent}%</b></button>)}<div className={`sh-distribution ${distribution.valid ? 'is-complete' : ''}`}><span>Reparto de carga CSN</span><strong>{fmt(distribution.totalPercent)} / 100 %</strong></div>{!distribution.valid && scene.configurations.length > 0 && <p className="sh-help">Selecciona un perfil CSN o completa el reparto hasta el 100 %. NCRP puede calcularse sin este dato.</p>}</section>}
-          {allEntities.length > 0 && <section className="sh-card"><h3>Elementos del plano <span className="sh-count">{allEntities.length}</span></h3><div className="sh-entity-list">{allEntities.map(e => <button key={e.id} className={selection?.id === e.id ? 'is-active' : ''} onClick={() => { setSelection({ type: e.type, id: e.id }); chooseTool('select') }}>{icon(e.type === 'point' ? 'geo-alt' : e.type === 'configuration' ? 'broadcast' : 'bounding-box')}<span>{e.name}</span>{icon('chevron-right')}</button>)}</div></section>}
+          {(step === 'Equipo' || scene.configurations.length > 0) && <section className="sh-card"><div className="sh-card-heading"><h3>Un equipo, varias orientaciones</h3><span className="sh-card-actions"><button aria-label="Añadir orientación" title="Añadir orientación (E)" onClick={() => chooseTool('configuration')}>{icon('plus-lg')}</button><button aria-label="Añadir equipo sin haz en planta" title="Añadir equipo sin haz en planta (T)" onClick={() => chooseTool('equipment')}>{icon('bullseye')}</button></span></div><p className="sh-help">Dibuja el foco y la entrada al paciente de cada posición, o coloca un TC, un mamógrafo o un telemando sin haz en planta. NCRP carga sus valores iniciales automáticamente.</p>{scene.configurations.map(c => { const equipment = isPointEquipment(c) ? pointEquipmentInfo(c.ncrp?.preset_id) : null
+            return <button key={c.id} className={`sh-orientation ${selection?.id === c.id ? 'is-active' : ''}`} title={equipment?.modality} onClick={() => { setSelection({ type: 'configuration', id: c.id }); chooseTool('select') }}><span>{icon(equipment ? 'bullseye' : 'broadcast')} {c.name}</span><b>{equipment ? equipment.badge : `${c.usePercent === '' ? '—' : c.usePercent}%`}</b></button> })}
+            {beamConfigurations.length > 0 && <div className={`sh-distribution ${distribution.valid ? 'is-complete' : ''}`}><span>Reparto de carga CSN</span><strong>{fmt(distribution.totalPercent)} / 100 %</strong></div>}
+            {!distribution.valid && beamConfigurations.length > 0 && <p className="sh-help">Selecciona un perfil CSN o completa el reparto hasta el 100 %. NCRP puede calcularse sin este dato.</p>}
+            {equipmentCount > 0 && <p className="sh-help">El equipo sin haz en planta no entra en el reparto de carga CSN: la guía CSN 5.11 no se aplica a TC, mamografía, escopia ni haz vertical en este taller, y su método queda pendiente.</p>}</section>}
+          {allEntities.length > 0 && <section className="sh-card"><h3>Elementos del plano <span className="sh-count">{allEntities.length}</span></h3><div className="sh-entity-list">{allEntities.map(e => <button key={e.id} className={selection?.id === e.id ? 'is-active' : ''} onClick={() => { setSelection({ type: e.type, id: e.id }); chooseTool('select') }}>{icon(e.type === 'point' ? 'geo-alt' : e.type === 'configuration' ? isPointEquipment(e) ? 'bullseye' : 'broadcast' : 'bounding-box')}<span>{e.name}</span>{icon('chevron-right')}</button>)}</div></section>}
         </>}
       </aside>
     </div>
-    <footer className="sh-footer"><span>{icon('shield-lock')} Trabajo local · sin subida de archivos</span><span>Proyección 2D en planta</span><span>{scene.walls.length} barreras ({shieldedWallCount(scene)} con blindaje) · {scene.configurations.length} orientaciones · {scene.points.length} puntos</span></footer>
+    <footer className="sh-footer"><span>{icon('shield-lock')} Trabajo local · sin subida de archivos</span><span>Proyección 2D en planta</span><span>{scene.walls.length} barreras ({shieldedWallCount(scene)} con blindaje) · {beamConfigurations.length} {beamConfigurations.length === 1 ? 'orientación' : 'orientaciones'}{equipmentCount > 0 && ` · ${equipmentCount} ${equipmentCount === 1 ? 'equipo sin haz' : 'equipos sin haz'}`} · {scene.points.length} puntos</span></footer>
     {pdfChoice && <div className="sh-modal-scrim"><section ref={modalRef} className="sh-modal" role="dialog" aria-modal="true" aria-labelledby="sh-pdf-title"><h2 id="sh-pdf-title">Elige la página del plano</h2><p>{pdfChoice.name} · {pdfChoice.pdf.numPages} páginas</p><NumberField label="Página del PDF" value={pdfPage} min="1" max={pdfChoice.pdf.numPages} onChange={setPdfPage} /><p className="sh-help">La página se convertirá en una imagen local para dibujar sobre ella.</p>{error && <p role="alert" className="sh-error">{error}</p>}<div><button className="sh-button" disabled={busy} onClick={closePdf}>Cancelar</button><button className="sh-button sh-button-primary" disabled={busy} onClick={acceptPdf}>{busy ? 'Preparando…' : 'Usar esta página'}</button></div></section></div>}
   </div>
 }

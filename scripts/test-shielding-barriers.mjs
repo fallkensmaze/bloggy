@@ -7,7 +7,8 @@ import {
   roomShieldingGroups, shieldingSummary, shieldedWallCount, newShieldingLayer,
 } from '../src/utils/shieldingBarriers.js'
 
-// Synthetic geometry only. Declared shielding is data; it must not change any dose.
+// Synthetic geometry only. Declared shielding is data: it must never change an UNSHIELDED number. The shielded
+// results are the ones that read it (test-shielding-transmission.mjs).
 let next = 1
 const makeId = () => `layer-${next++}`
 const square = [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 3 }, { x: 0, y: 3 }]
@@ -65,10 +66,19 @@ const scaled = scaleScene(scene, 2)
 assert.equal(scaled.walls[0].shielding[0].thickness_mm, '150')
 assert.equal(scaled.walls[0].end.x, 8)
 
-// The evaluation is unshielded: declared layers cannot change a result.
+// Declared layers cannot change an unshielded result: only the `shielded` part reads them.
 const c = createShieldingConfiguration({ id: 'c1', name: 'O1', source: { x: 1, y: 1.5 }, target: { x: 3, y: 1.5 } })
 const p = createShieldingPoint({ id: 'p1', name: 'P1', x: 7, y: 1.5 })
 const withPoint = s => allocateNcrpPatients({ ...s, configurations: [c], points: [p] })
-assert.deepEqual(evaluateShielding(withPoint(scene)).points, evaluateShielding(withPoint(base)).points)
+const withoutShielded = value => Array.isArray(value) ? value.map(withoutShielded)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'shielded').map(([key, item]) => [key, withoutShielded(item)])) : value
+const layered = evaluateShielding(withPoint(scene)).points, bare = evaluateShielding(withPoint(base)).points
+assert.deepEqual(withoutShielded(layered), withoutShielded(bare))
+// ...and they do reach the shielded part: the ray crosses 'Pared 2', whose layer is still blank, so that result is pending;
+// without layers nothing attenuates.
+assert.equal(layered[0].ncrp.shielded.status, 'incomplete')
+assert.match(layered[0].ncrp.shielded.errors[0], /Espesor pendiente en «Pared 2»/)
+assert.equal(bare[0].ncrp.shielded.status, 'complete')
+assert.equal(bare[0].ncrp.shielded.total_mGy_per_week, bare[0].ncrp.total_mGy_per_week)
 
-console.log('Shielding barriers: room-wide and per-wall layers, detached overrides, blanks, scaling and no implicit attenuation pass.')
+console.log('Shielding barriers: room-wide and per-wall layers, detached overrides, blanks, scaling and unshielded results independent of declared layers pass.')

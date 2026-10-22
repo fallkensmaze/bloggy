@@ -1,4 +1,6 @@
 import { shieldingSummary } from '../../utils/shieldingBarriers'
+import { configurationGeometry } from '../../utils/shieldingPresets'
+import { pointEquipmentInfo } from './ShieldingDefaults'
 import React, { useId, useLayoutEffect, useState } from 'react'
 
 const colors = {
@@ -18,6 +20,7 @@ const pointsAttribute = points => points.map(point => `${point.x},${point.y}`).j
 const lineLength = (a, b) => Math.hypot(b.x - a.x, b.y - a.y)
 const cleanNumber = value => new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(value)
 const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+const sameSpot = (a, b) => Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9
 
 function gridSpacing(width) {
   const desired = width / 12
@@ -79,6 +82,36 @@ function DirectionBeam({ configuration, viewBox, unit, markerId }) {
   </g>
 }
 
+/**
+ * Equipment whose primary beam does not travel in the plan (CT, mammography, fluoroscopy, a tube aimed
+ * at the floor): one marker at `patient`, the position of its secondary radiation. The dashed halo says
+ * "radiates all around"; a gantry ring marks the CT. There is no beam, focus or direction to draw.
+ */
+function PointEquipment({ configuration, unit, tool, isSelected, isActive, showHandles, stacked, showStack }) {
+  const at = configuration.patient
+  if (!finitePoint(at)) return null
+  const info = pointEquipmentInfo(configuration.ncrp?.preset_id)
+  return <g data-entity="configuration" data-id={configuration.id} data-geometry="point" data-modality={info.modality}
+    className="sh-canvas-configuration sh-point-equipment" style={{ cursor: tool === 'select' ? 'move' : undefined }}>
+    <title>{configuration.name}</title>
+    {isSelected && <circle cx={at.x} cy={at.y} r={19 * unit} fill={colors.beam} fillOpacity="0.12" />}
+    <circle className="sh-point-halo" cx={at.x} cy={at.y} r={16 * unit} fill="none" stroke={colors.beam} strokeOpacity="0.45"
+      strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+    <circle className="sh-point-ring" cx={at.x} cy={at.y} r={10.5 * unit} fill={isActive ? '#fff4dc' : '#fff'}
+      stroke={colors.beam} strokeWidth={info.ct ? 3 : isActive ? 2 : 1.5} vectorEffect="non-scaling-stroke" />
+    {info.ct && <circle className="sh-point-bore" cx={at.x} cy={at.y} r={7.2 * unit} fill="none" stroke={colors.beam}
+      strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none" />}
+    {showHandles && isSelected && <Handle point={at} name="patient" unit={unit} color={colors.beam} />}
+    <text className="sh-point-badge" x={at.x} y={at.y + 2.7 * unit} textAnchor="middle" pointerEvents="none"
+      fill={colors.beam} fontSize={7.5 * unit} fontWeight="800">{info.badge}</text>
+    {(isActive || isSelected) && <Label x={at.x + 19 * unit} y={at.y - 15 * unit} unit={unit} color={colors.beam}>{configuration.name}</Label>}
+    {showStack && stacked > 1 && <g className="sh-point-stack" pointerEvents="none">
+      <circle cx={at.x + 12 * unit} cy={at.y - 12 * unit} r={5.5 * unit} fill={colors.beam} />
+      <text x={at.x + 12 * unit} y={at.y - 12 * unit + 2.7 * unit} textAnchor="middle" fill="#fff" fontSize={7.5 * unit} fontWeight="800">{stacked}</text>
+    </g>}
+  </g>
+}
+
 function Draft({ tool, draft, cursor, unit, calibrated, markerId }) {
   const first = draft[0]
   const last = draft.length === 2 && ['calibrate', 'measure'].includes(tool) ? draft[1] : cursor || draft.at(-1)
@@ -117,7 +150,7 @@ function Draft({ tool, draft, cursor, unit, calibrated, markerId }) {
       <Label x={Math.max(first.x, last.x) + 9 * unit} y={middle.y} unit={unit}
         color={color}>{`${cleanNumber(Math.abs(last.y - first.y))} m`}</Label>
     </>}
-    {cursor && ['point', 'patient'].includes(tool) && <>
+    {cursor && ['point', 'patient', 'equipment'].includes(tool) && <>
       <circle cx={cursor.x} cy={cursor.y} r={7 * unit} fill={color} fillOpacity="0.1"
         stroke={color} strokeDasharray="3 3" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       <path d={`M ${cursor.x - 11 * unit} ${cursor.y} H ${cursor.x + 11 * unit} M ${cursor.x} ${cursor.y - 11 * unit} V ${cursor.y + 11 * unit}`}
@@ -167,8 +200,14 @@ export default function ShieldingCanvas({
   const selected = (type, item) => selection?.type === type && selection?.id === item.id
   const showHandles = tool === 'select'
   const activeConfiguration = scene.configurations.find(configuration => configuration.id === activeConfigurationId)
+  const isBeam = configuration => configurationGeometry(configuration) === 'beam'
+  // The active orientation is drawn in full. When the active item is equipment without a beam, the first drawn beam
+  // stays on show, as it does in a plan of beams only while a point or a wall is selected.
+  const activeBeam = activeConfiguration && !isBeam(activeConfiguration) ? scene.configurations.find(isBeam) : activeConfiguration
   const configurations = [...scene.configurations].sort((a, b) =>
     Number(a.id === activeConfigurationId) - Number(b.id === activeConfigurationId))
+  // Point equipment placed on the same spot (a telemando's two tubes) overlaps exactly: count them so a badge says so.
+  const equipment = scene.configurations.filter(configuration => configurationGeometry(configuration) === 'point' && finitePoint(configuration.patient))
 
   return <svg ref={svgRef} className={`sh-canvas sh-canvas--${tool}`} aria-label="Plano de la sala"
     role="img" tabIndex={0} viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
@@ -210,8 +249,7 @@ export default function ShieldingCanvas({
       </g>
     })}
 
-    {activeConfiguration && <DirectionBeam configuration={activeConfiguration} viewBox={viewBox}
-      unit={unit} markerId={arrowId} />}
+    {activeBeam && <DirectionBeam configuration={activeBeam} viewBox={viewBox} unit={unit} markerId={arrowId} />}
 
     {scene.walls.map(wall => {
       const isSelected = selected('wall', wall)
@@ -258,9 +296,15 @@ export default function ShieldingCanvas({
     })}
 
     {configurations.map(configuration => {
-      if (!finitePoint(configuration.source)) return null
       const isSelected = selected('configuration', configuration)
-      const isActive = configuration.id === activeConfigurationId
+      if (!isBeam(configuration)) {
+        const peers = equipment.filter(other => finitePoint(configuration.patient) && sameSpot(other.patient, configuration.patient))
+        return <PointEquipment key={configuration.id} configuration={configuration} unit={unit} tool={tool}
+          isSelected={isSelected} isActive={configuration.id === activeConfigurationId} showHandles={showHandles} stacked={peers.length}
+          showStack={peers[0]?.id === configuration.id} />
+      }
+      if (!finitePoint(configuration.source)) return null
+      const isActive = configuration.id === activeBeam?.id
       const source = configuration.source
       const patient = configuration.patient
       return <g key={configuration.id} data-entity="configuration" data-id={configuration.id}

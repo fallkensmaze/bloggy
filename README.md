@@ -50,13 +50,13 @@ Los archivos compilados se generan en `dist/`. La configuración de producción 
 | `/tg43-calculator` | Calculador TG-43 | Verificación de dosis HDR para Ir-192. |
 | `/dosimetria-pelicula` | Dosimetría de película | Calibración EBT3, análisis multicanal de TIFF RGB de 48 bits y exportación DICOM RT Dose. |
 | `/acr-qc` | ACR MRI QC | Análisis DICOM del maniquí ACR Medium. |
-| `/blindajes` | Taller privado de blindajes | Plano local, calibración, dibujo, orientaciones y comparación CSN/NCRP en planta sin blindaje. Acceso del propietario; sesión efímera. |
+| `/blindajes` | Taller privado de blindajes | Plano local, calibración, dibujo, orientaciones y comparación CSN/NCRP en planta, sin blindaje y con blindaje declarado (ajustes de Archer de NCRP 147). Incluye TC, mamógrafo y telemando como equipos sin haz en planta (NCRP 147, solo secundaria). Acceso del propietario; sesión efímera. |
 | `/lector` | Lector rápido | Lectura RSVP con persistencia local del progreso. |
 | `/informe-tanques` | Tanques Lu-177 | Informe interactivo para residuos líquidos. |
 
 El detalle técnico del nuevo módulo PET está en [PET_NEMA_FRACTIONATION.md](PET_NEMA_FRACTIONATION.md).
 
-El [taller de blindajes](SHIELDING_WORKSHOP.md) prioriza la edición de la sala. Importa PDF, PNG o JPEG sin subirlos y conserva todo solo en memoria. Por ahora compara kerma sin atenuación; las paredes dibujadas no calculan espesores. Pruebas: `npm run test:shielding` y `npm run test:shielding:browser` (Chrome). `npm run dev:shielding` abre un servidor de desarrollo con el editor aislado para revisar su interfaz, sin Firebase; esa ruta de pruebas no se publica.
+El [taller de blindajes](SHIELDING_WORKSHOP.md) prioriza la edición de la sala. Importa PDF, PNG o JPEG sin subirlos y conserva todo solo en memoria. Compara el kerma sin blindaje con el atenuado por las capas declaradas en paredes, puertas y ventanas, con los ajustes de Archer de NCRP 147 (tablas B.1, C.1 y A.1; figuras A.2 y A.3 para TC); no calcula espesores necesarios, suelo, techo ni conformidad. Los equipos sin haz en planta (TC por el método DLP, mamógrafo y telemando) aportan solo la secundaria desde su posición, según NCRP 147. Pruebas: `npm run test:shielding` (incluye las de transmisión) y `npm run test:shielding:browser` (Chrome). `npm run dev:shielding` abre un servidor de desarrollo con el editor aislado para revisar su interfaz, sin Firebase; esa ruta de pruebas no se publica.
 
 ## Otras funciones
 

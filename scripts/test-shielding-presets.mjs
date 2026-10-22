@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { evaluateShielding } from '../src/utils/shieldingCalculations.js';
 import { emptyScene, newHistory, commitScene, undoScene, redoScene, removeEntity, scaleScene } from '../src/utils/shieldingScene.js';
 import { createShieldingConfiguration, createShieldingPoint, allocateNcrpPatients, applyNcrpPreset,
-  editNcrpParameter, applyNcrpOccupancy, NCRP_PRESETS } from '../src/utils/shieldingPresets.js';
+  editNcrpParameter, applyNcrpOccupancy, ncrpPresetsForGeometry } from '../src/utils/shieldingPresets.js';
 
 // Synthetic geometry; reference coefficients checked against NCRP 147 Tables 4.3/4.5/4.7.
 const near = (actual, expected) => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`);
@@ -48,7 +48,9 @@ for (const [id, expectedPrimary, expectedSecondary] of [
   near(ncrp(chosen).secondary_mGy_per_week, expectedSecondary);
   assert.ok(chosen.configurations[0].apertureDeg > 0);
 }
-assert.equal(NCRP_PRESETS.length, 4);
+// The drawn-beam profiles are still exactly the four radiography ones; point-only profiles
+// (fluoroscopy, mammography, CT) are covered by test-shielding-modalities.mjs.
+assert.deepEqual(ncrpPresetsForGeometry('beam').map(preset => preset.id), ['rad-bucky', 'rad-other', 'chest', 'rf-radiographic']);
 
 scene = base();
 scene.configurations[0].ncrp = editNcrpParameter(scene.configurations[0].ncrp, 'patients_per_week', '240');

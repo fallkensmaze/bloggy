@@ -1,13 +1,20 @@
-// Declared barrier shielding. Data only: the current evaluation is unshielded
-// and never reads these layers, so nothing here may imply an attenuation.
+// Declared barrier shielding. The unshielded results never read these layers; the shielded results
+// attenuate each contribution along the ray that crosses them, with the NCRP 147 Archer fits
+// (shieldingTransmission.js). `ncrp` is the fit material a layer maps to; null means NCRP 147 gives no
+// transmission data for it (brick: no fit or equivalence, p. 17), so a shielded result that crosses
+// such a layer stays pending instead of assuming an equivalent material.
 export const SHIELDING_MATERIALS = Object.freeze([
-  { id: 'lead', label: 'Plomo', short: 'Pb' },
-  { id: 'concrete', label: 'Hormigón', short: 'Hormigón' },
-  { id: 'brick', label: 'Ladrillo', short: 'Ladrillo' },
-  { id: 'gypsum', label: 'Yeso laminado', short: 'Yeso' },
-  { id: 'steel', label: 'Acero', short: 'Acero' },
-  { id: 'leaded-glass', label: 'Vidrio plomado', short: 'Vidrio Pb' },
-  { id: 'other', label: 'Otro material', short: 'Otro' },
+  { id: 'lead', label: 'Plomo', short: 'Pb', ncrp: 'lead' },
+  // The NCRP 147 concrete fits assume standard-weight concrete, 2.4 g/cm³ (p. 20).
+  { id: 'concrete', label: 'Hormigón', short: 'Hormigón', ncrp: 'concrete' },
+  { id: 'brick', label: 'Ladrillo', short: 'Ladrillo', ncrp: null },
+  { id: 'gypsum', label: 'Yeso laminado', short: 'Yeso', ncrp: 'gypsum' },
+  { id: 'steel', label: 'Acero', short: 'Acero', ncrp: 'steel' },
+  // Lead glass is specified by its certified lead equivalence (NCRP 147 p. 20): the declared mm ARE mm Pb.
+  { id: 'leaded-glass', label: 'Vidrio plomado', short: 'Vidrio Pb', ncrp: 'lead', thicknessMeaning: 'lead-equivalent' },
+  { id: 'plate-glass', label: 'Vidrio sin plomo', short: 'Vidrio', ncrp: 'plate-glass' },
+  { id: 'wood', label: 'Madera', short: 'Madera', ncrp: 'wood' },
+  { id: 'other', label: 'Otro material', short: 'Otro', ncrp: null },
 ].map(Object.freeze))
 
 export const getShieldingMaterial = id => SHIELDING_MATERIALS.find(material => material.id === id)
