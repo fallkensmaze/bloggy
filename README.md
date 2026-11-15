@@ -68,6 +68,7 @@ El [taller de blindajes](SHIELDING_WORKSHOP.md) prioriza la edición de la sala.
 | `/quiz/:quizId` | Quiz individual. |
 | `/host/:quizId` y `/join` | Sesiones multijugador en tiempo real. |
 | `/ptb` y `/ptb/:pasteId` | Secure Paste cifrado en el navegador. |
+| `/sstv` | Estación SSTV (Robot 36 Color y Martin M1): recibe por el micrófono o desde una grabación y envía por el altavoz o como WAV, todo en el navegador. Pruebas: `npm run test:sstv`. |
 
 ## Estructura
 
@@ -118,6 +119,7 @@ de Firestore por separado y revisar las limitaciones del hosting estático.
 - [DICOM_MIGRATION.md](DICOM_MIGRATION.md) - migración de lectura DICOM.
 - [TG43_IMPROVEMENTS.md](TG43_IMPROVEMENTS.md) - mejoras del calculador TG-43.
 - [FILM_DOSIMETRY.md](FILM_DOSIMETRY.md) - protocolo de calibración, análisis multicanal y exportación RT Dose.
+- [SSTV.md](SSTV.md) - modos, demodulación, sincronía y pruebas de la estación SSTV.
 
 ## Licencia
 

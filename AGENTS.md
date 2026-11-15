@@ -18,6 +18,7 @@ npm run test:radio     # Radio-exam XML parsing and quiz building
 npm run test:emergency-radio # Per-receiver audio, hidden terminals, routing and ACKs
 npm run test:radio-audio # Streaming microphone modem, direct stations and end-to-end ACKs
 npm run test:aprs      # AFSK 1200 demodulator, AX.25 frames, APRS payload parsing and the signed sender
+npm run test:sstv      # SSTV Robot 36/Martin M1 encoder and streaming decoder (header, timing, colours, impairments)
 npm run test:paste     # Secure Paste crypto (the document id must not decrypt anything)
 npm run test:pet       # PET DICOM calibration and NEMA NU 2 background ROI placement
 npm run test:cor       # SPECT COR centroids, NEMA upper bounds, 3D geometry and ROC
@@ -40,7 +41,7 @@ npm run deploy         # Build, audit and deploy dist/ to GitHub Pages
 Use Node 24 (README and CI). No test framework is configured: every suite is a standalone
 Node script, so a single one runs as `node scripts/test-<name>.mjs` (some `test:*` scripts chain
 several files; see `package.json`). CI (`.github/workflows/deploy.yml`) lists the suites it runs
-explicitly, so a new suite must also be added there. Use `npm run build:web` as the minimum
+explicitly, so a new suite must also be added there (`test:sstv` is not yet: the owner adds it to `deploy.yml`, agents do not touch `.github/`). Use `npm run build:web` as the minimum
 integration check when `wasm-pack` is unavailable. For calculation modules, add or run focused Node assertions against the pure utility functions.
 
 Some modules do have real suites. The Morse trainer has `scripts/test-morse.mjs`
@@ -152,6 +153,7 @@ Routes inside `<Layout />` use the shared sidebar and mobile topbar:
 - `/red-emergencia` - experimental emergency-radio network and per-receiver audio simulation
 - `/estacion-radio` - client-side microphone/speaker BFSK station with VOX and direct acknowledgments
 - `/aprs` - receive-only APRS decoder (AFSK 1200, AX.25) from the microphone or an audio file
+- `/sstv` - SSTV station (Robot 36 Color, Martin M1): receive from the microphone or a recording, send through the speaker or as WAV
 - `/aprs-emisor` - owner-only HMAC-signed APRS message sender: it plays AFSK audio and the owner keys the radio
 - `/resolucion-espacial-gamma`, `/sensibilidad-gamma` and `/informe-mensual-gamma` - planar gamma-camera QC and the private monthly report
 - `/dosimetria-pelicula` - EBT3 film dosimetry
@@ -199,6 +201,8 @@ Firestore collections:
 - `src/pages/RadioAudioStation.jsx`, `src/components/RadioNetworkMap.jsx`, `src/utils/radioAudioBrowser.js`, `src/utils/radioAudioModem.js`, `src/utils/radioAudioStation.js`, `src/utils/radioAudioTopology.js` and `src/worklets/radioCapture.worklet.js` - real microphone/speaker transport, independent of the simulator. Read `RADIO_AUDIO_STATION.md` and run `test:radio-audio`, `test:emergency-radio` and `build:web`. Keep frame synchronization inside the streaming receiver, all audio processing local, directed delivery dependent on a received matching ACK, and shutdown cancellation immediate. DATA/ACK remain direct TTL-1. The v0.2 map propagates bounded, aged observations up to four hops; it has no message routing or MPR. Preserve per-link age across forwarding, duplicate suppression, control limits and ACK priority; an indirect node or display path never proves bidirectional reachability. Never imply that a software test validates an RF link. Worklet imports must not instantiate browser-only APIs such as TextEncoder at module load. The live frame is v2 (K=7 rate-1/2 convolutional code, soft Viterbi, interleaving, 64-bit sync); the simulator keeps uncoded v1. Noise robustness is the design target: `test:radio-audio` pins decoding under synthetic hiss, voices and knocks below the signal level, so any receiver change must keep those levels. A bit flipped on air is corrected, so tests build corrupt frames before coding with `voxBits`.
 
 - `src/pages/AprsReceiver.jsx`, `src/utils/aprsModem.js`, `src/utils/ax25.js`, `src/utils/aprsParser.js`, `src/utils/aprsBrowser.js` and `src/worklets/aprsCapture.worklet.js` - receive-only APRS. Read `APRS_RECEIVER.md`; run `test:aprs` and `build:web`. The demodulator runs at the context's native rate with a bank of twist slicers; keep it pure so the worklet, file decoding and the Node suite share it. An empty packet list proves nothing, so modem tests must recover exact frames from modulated audio. Never upload, record or forward to APRS-IS; weather and other missing fields stay absent, never zero.
+
+- `src/pages/SstvStation.jsx`, `src/utils/sstvModem.js`, `src/utils/sstvBrowser.js` and `src/worklets/sstvCapture.worklet.js` - SSTV send/receive. Read `SSTV.md`; run `test:sstv` and `build:web`. `sstvModem.js` is pure (no browser APIs) so the worklet, file decoding, the page self-test and the Node suite share it. Demodulation is a 1700 Hz mix, a complex Blackman FIR (1.5 ms, ≈1000 Hz cut-off, group delay compensated) and a phase-difference discriminator; do not go back to a moving average (hundreds of hertz of ripple). The frequency buffer is a fixed 2^17 ring with absolute indices and the worklet must not allocate per block. An empty canvas proves nothing: tests must recover the encoded test card within pixel-error bounds, and the VIS bytes, durations and tone frequencies are pinned by hand. The page produces audio only and never keys a radio; images are never uploaded.
 
 - `src/pages/AprsSender.jsx`, `src/utils/aprsSigner.js` and `src/utils/aprsSenderStore.js` - owner-only signed APRS sender. Read `APRS_EMISOR.md`; run `test:aprs` and `build:web`. `aprsSigner.js` must stay bit-for-bit identical to `normalizar_`, `calcularFirma_` and `autenticar_` of the Google Apps Script gateway: a difference throws nothing, the message goes out over the air and the gateway silently drops it as an invalid signature. The suite pins vectors from the original `firmador.html` and an Apps Script replica with *signed* bytes, so do not weaken either. Keep the secret out of `localStorage`, React state, URLs and logs; the counter is reserved in a Firestore transaction and a failed playback never reuses it. The page produces audio only, never keys a radio and never talks to APRS-IS; keep the receive-only `/aprs` page and its guarantees separate. `firestore.rules` is local: the `APRS_PRIVADO` rule (in `APRS_EMISOR.md`) must be deployed by the owner, never assumed. It validates the resulting document with `hasOnly`, so a new field in `aprsSenderStore.js` needs the same change in the rule, and the secret length limits are mirrored by `errorSecreto()`.
 

@@ -1,0 +1,367 @@
+// Assertions for src/utils/sstvModem.js (Robot 36 Color and Martin M1).
+//
+// An empty canvas proves nothing: a receiver with the wrong VIS bit order,
+// line timing or colour matrix simply never shows an image, and noise never
+// shows one either. Every receive case here encodes a synthetic image
+// (gradients, shapes and a strip of pure colours) and demands it back within
+// a pixel-error bound, under the impairments a radio link adds: tuning offset,
+// sound-card clock error, noise, low level, clipping, a dropout and arbitrary
+// AudioWorklet block sizes. The header, timing and tone frequencies are pinned
+// against fixed reference values computed by hand, never by the decoder.
+
+import assert from 'node:assert/strict'
+import { SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
+
+let passed = 0
+const test = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`) }
+
+function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647 }
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()) }
+function addNoise(audio, sigma, seed = 1) {
+  const r = rng(seed), out = Float32Array.from(audio)
+  for (let i = 0; i < out.length; i++) out[i] += sigma * gauss(r)
+  return out
+}
+function concat(...parts) {
+  const out = new Float32Array(parts.reduce((a, p) => a + p.length, 0))
+  let at = 0; for (const p of parts) { out.set(p, at); at += p.length }
+  return out
+}
+
+// Synthetic test card: horizontal and vertical gradients, a disc, a dark box,
+// thin bars and a bottom strip of pure colours.
+const STRIP = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 255, 255], [255, 0, 255], [255, 255, 0], [255, 255, 255], [0, 0, 0]]
+function testCard(W, H) {
+  const d = new Uint8ClampedArray(W * H * 4)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let r = x * 255 / (W - 1), g = y * 255 / (H - 1), b = 128 + 100 * Math.sin(x / 17 + y / 23)
+    if ((x - 200) ** 2 + (y - 90) ** 2 < 45 ** 2) { r = 250; g = 230; b = 20 }
+    if (x > 30 && x < 110 && y > 40 && y < 120) { r = 20; g = 30; b = 90 }
+    if (y > 140 && y < 170 && Math.floor(x / 8) % 2) { r = g = b = 235 }
+    if (y >= H - 40) [r, g, b] = STRIP[Math.floor(x / (W / STRIP.length))]
+    const i = (y * W + x) * 4
+    d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255
+  }
+  return { width: W, height: H, data: d }
+}
+function solid(W, H, [r, g, b]) {
+  const d = new Uint8ClampedArray(W * H * 4)
+  for (let i = 0; i < W * H; i++) { d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255 }
+  return { width: W, height: H, data: d }
+}
+const PATCHES = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 255, 255], [255, 0, 255], [255, 255, 0], [255, 255, 255], [0, 0, 0], [64, 64, 64], [128, 128, 128], [192, 192, 192]]
+function patchCard(W, H) {
+  const d = new Uint8ClampedArray(W * H * 4), pw = W / PATCHES.length
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const [r, g, b] = PATCHES[Math.min(PATCHES.length - 1, Math.floor(x / pw))], i = (y * W + x) * 4
+    d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255
+  }
+  return { width: W, height: H, data: d }
+}
+
+// Runs a receiver over audio in blocks; returns all events (copied) and the receiver.
+function receive(audio, sampleRate, { chunk = 128 } = {}) {
+  const rx = new SstvReceiver(sampleRate), events = [], images = []
+  const take = list => { for (const e of list) { if (e.type === 'start') images.push(rx.image); events.push({ ...e, rgba: undefined }) } }
+  for (let i = 0; i < audio.length; i += chunk) take(rx.push(audio.subarray(i, i + chunk)))
+  take(rx.finish())
+  return { rx, events, images, kinds: events.map(e => e.type).filter(t => t !== 'rows') }
+}
+const luma = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+function errors(got, want, W, rows = [0, want.length / 4 / W]) {
+  let l = 0, c = [0, 0, 0], n = 0
+  for (let y = rows[0]; y < rows[1]; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4
+    l += Math.abs(luma(got, i) - luma(want, i)); for (let k = 0; k < 3; k++) c[k] += Math.abs(got[i + k] - want[i + k]); n++
+  }
+  return { luma: l / n, rgb: c.map(v => v / n) }
+}
+// Mean luma error of 8 × 8 block averages: zero-mean pixel noise averages out,
+// a misplaced line, a timing slip or a wrong colour matrix does not.
+function blockError(got, want, W, H) {
+  let e = 0, n = 0
+  for (let by = 0; by + 8 <= H; by += 8) for (let bx = 0; bx + 8 <= W; bx += 8) {
+    let a = 0, b = 0
+    for (let y = by; y < by + 8; y++) for (let x = bx; x < bx + 8; x++) { const i = (y * W + x) * 4; a += luma(got, i); b += luma(want, i) }
+    e += Math.abs(a - b) / 64; n++
+  }
+  return e / n
+}
+const cards = { robot36: testCard(320, 240), martin1: testCard(320, 256) }
+// Pixel-error bounds (0..255 scale). Robot 36 sends chroma at half resolution
+// (2 × 2 average), so its RGB error is larger than its luma error by design.
+const LIMIT = { robot36: { luma: 3, rgb: 6 }, martin1: { luma: 2, rgb: 2 } }
+function expectImage(result, modeId, { luma = LIMIT[modeId].luma, rgb = LIMIT[modeId].rgb, card = cards[modeId], index = 0, label = '' } = {}) {
+  const starts = result.events.filter(e => e.type === 'start'), ends = result.events.filter(e => e.type === 'end')
+  assert.ok(starts.length > index, `${label} no start event (events: ${result.kinds.join(',')})`)
+  assert.equal(starts[index].mode, modeId)
+  assert.equal(ends[index]?.complete, true, `${label} image ${index} not complete (events: ${result.kinds.join(',')})`)
+  const e = errors(result.images[index], card.data, card.width)
+  assert.ok(e.luma < luma, `${label} luma error ${e.luma.toFixed(2)} ≥ ${luma}`)
+  e.rgb.forEach((v, k) => assert.ok(v < rgb, `${label} channel ${'RGB'[k]} error ${v.toFixed(2)} ≥ ${rgb}`))
+  return e
+}
+const fmt = e => `luma ${e.luma.toFixed(2)}, RGB ${e.rgb.map(v => v.toFixed(2)).join('/')}`
+
+// Instantaneous frequency of a pure sinusoid over samples [a, b), independent
+// of the receiver: x[n−1] + x[n+1] = 2·cos(ω)·x[n], solved by least squares.
+function toneHz(x, sampleRate, t0, t1) {
+  let num = 0, den = 0
+  for (let n = Math.ceil(t0 * sampleRate) + 1; n < t1 * sampleRate - 1; n++) { num += x[n] * (x[n - 1] + x[n + 1]); den += 2 * x[n] * x[n] }
+  return Math.acos(num / den) * sampleRate / (2 * Math.PI)
+}
+
+console.log('Header and timing (fixed reference values)')
+const visByte = segs => {
+  const bits = segs.slice(4, 12).map(s => s.hz === 1100 ? 1 : (assert.equal(s.hz, 1300), 0))
+  return { bits, byte: bits.reduce((a, b, k) => a | (b << k), 0) }
+}
+test('Robot 36 VIS is 0x88: data bits 0,0,0,1,0,0,0 LSB first, parity 1 (1100 Hz)', () => {
+  const segs = sstvSegments(solid(320, 240, [0, 0, 0]), 'robot36')
+  assert.deepEqual(segs.slice(0, 4).map(s => [s.hz, s.s]), [[1900, 0.3], [1200, 0.01], [1900, 0.3], [1200, 0.03]])
+  const { bits, byte } = visByte(segs)
+  assert.deepEqual(bits, [0, 0, 0, 1, 0, 0, 0, 1]); assert.equal(byte, 0x88)
+  assert.equal(segs[12].hz, 1200); assert.equal(segs[12].s, 0.03)
+})
+test('Martin M1 VIS is 0xAC: data bits 0,0,1,1,0,1,0, parity 1', () => {
+  const { bits, byte } = visByte(sstvSegments(solid(320, 256, [0, 0, 0]), 'martin1'))
+  assert.deepEqual(bits, [0, 0, 1, 1, 0, 1, 0, 1]); assert.equal(byte, 0xac)
+})
+test('total duration with lead = tail = 0: 36.91 s and 115.200 s (0.91 + lines × period)', () => {
+  for (const sr of [48000, 44100]) {
+    const r = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr, lead: 0, tail: 0 })
+    const m = encodeSstv(cards.martin1, 'martin1', { sampleRate: sr, lead: 0, tail: 0 })
+    assert.ok(Math.abs(r.length / sr - 36.91) < 1.5 / sr, `Robot ${r.length / sr}`)
+    assert.ok(Math.abs(m.length / sr - (0.91 + 256 * 0.446446)) < 1.5 / sr, `Martin ${m.length / sr}`)
+    assert.ok(Math.abs(0.91 + 256 * 0.446446 - 115.2) < 0.001)
+  }
+})
+test('emitter frequencies at given instants: header, sync 1200, porch 1500, black 1500, white 2300', () => {
+  const sr = 48000, H = 0.91
+  const black = encodeSstv(solid(320, 256, [0, 0, 0]), 'martin1', { sampleRate: sr, lead: 0, tail: 0 })
+  const white = encodeSstv(solid(320, 256, [255, 255, 255]), 'martin1', { sampleRate: sr, lead: 0, tail: 0 })
+  const near = (got, want, what) => assert.ok(Math.abs(got - want) < 1, `${what}: ${got.toFixed(2)} Hz, expected ${want}`)
+  near(toneHz(black, sr, 0.05, 0.25), 1900, 'leader'); near(toneHz(black, sr, 0.3015, 0.3085), 1200, 'break')
+  near(toneHz(black, sr, 0.61 + 0.035, 0.61 + 0.055), 1300, 'data bit 0 (first)'); near(toneHz(black, sr, 0.61 + 0.245, 0.61 + 0.265), 1100, 'parity 1')
+  const line = 0.446446 * 10
+  near(toneHz(black, sr, H + line + 0.0005, H + line + 0.0043), 1200, 'sync')
+  near(toneHz(black, sr, H + line + 0.00491, H + line + 0.00538), 1500, 'porch')
+  near(toneHz(black, sr, H + line + 0.010, H + line + 0.14), 1500, 'black')
+  near(toneHz(white, sr, H + line + 0.010, H + line + 0.14), 2300, 'white')
+  // Robot 36 range-limited black (Y = 16) is 1500 + 800·16/255 Hz; separators 1500 / 2300.
+  const robot = encodeSstv(solid(320, 240, [0, 0, 0]), 'robot36', { sampleRate: sr, lead: 0, tail: 0 })
+  near(toneHz(robot, sr, H + 0.15 * 4 + 0.015, H + 0.15 * 4 + 0.098), 1500 + 800 * 16 / 255, 'Robot black luma')
+  near(toneHz(robot, sr, H + 0.15 * 4 + 0.1005, H + 0.15 * 4 + 0.104), 1500, 'Robot even separator')
+  near(toneHz(robot, sr, H + 0.15 * 5 + 0.1005, H + 0.15 * 5 + 0.104), 2300, 'Robot odd separator')
+})
+test('phase is continuous: no sample-to-sample jump larger than a 2300 Hz tone allows', () => {
+  const sr = 44100, a = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr, amplitude: 1, lead: 0, tail: 0 })
+  const maxStep = 2 * Math.sin(Math.PI * 2300 / sr) + 1e-4
+  for (let i = 1; i < a.length; i++) assert.ok(Math.abs(a[i] - a[i - 1]) <= maxStep, `jump at ${i}`)
+})
+test('Robot 36 colour matrices are inverse of each other on pure colours', () => {
+  for (const c of PATCHES) yuvToRgb(...rgbToYuv(...c)).forEach((v, k) => assert.ok(Math.abs(v - c[k]) < 1.5, `${c} → ${v}`))
+})
+test('WAV header: 16-bit PCM mono at the given rate', () => {
+  const w = encodeWav(new Float32Array([0, 1, -1]), 44100), v = new DataView(w.buffer)
+  assert.equal(String.fromCharCode(...w.slice(0, 4)), 'RIFF'); assert.equal(v.getUint32(24, true), 44100)
+  assert.equal(v.getUint16(34, true), 16); assert.equal(v.getInt16(46, true), 32767); assert.equal(v.getInt16(48, true), -32767)
+})
+
+console.log('Demodulator filter')
+test('Blackman FIR has 73 taps at 48 kHz and 67 at 44.1 kHz, unity DC gain', () => {
+  assert.equal(sstvLowpass(48000).length, 73); assert.equal(sstvLowpass(44100).length, 67)
+  assert.ok(Math.abs(sstvLowpass(48000).reduce((a, b) => a + b, 0) - 1) < 1e-12)
+})
+for (const sr of [48000, 44100]) test(`tone sweep 1100…2300 Hz at ${sr} Hz: steady-state error < ±15 Hz, delay compensated`, () => {
+  let worst = 0
+  for (let hz = 1100; hz <= 2300; hz += 20) {
+    const rx = new SstvReceiver(sr)
+    rx.push(synthesizeSegments([{ hz, s: 0.06 }], { sampleRate: sr, lead: 0, tail: 0 }))
+    for (let i = Math.round(0.005 * sr); i < rx.avail - rx.taps; i++) worst = Math.max(worst, Math.abs(rx.freq[i] - hz))
+  }
+  assert.ok(worst < 15, `worst error ${worst.toFixed(2)} Hz`)
+  // A 1200 → 2300 Hz step must cross its midpoint where the encoder put it.
+  const rx = new SstvReceiver(sr)
+  rx.push(synthesizeSegments([{ hz: 1200, s: 0.02 }, { hz: 2300, s: 0.02 }], { sampleRate: sr, lead: 0, tail: 0 }))
+  let cross = -1
+  for (let i = 1; i < rx.avail; i++) if (rx.freq[i - 1] < 1750 && rx.freq[i] >= 1750) { cross = i; break }
+  assert.ok(Math.abs(cross - 0.02 * sr) <= 2, `step crossing at ${cross}, expected ${0.02 * sr}`)
+})
+test('exact silence is "no frequency" (0), not random tones', () => {
+  const rx = new SstvReceiver(48000)
+  rx.push(concat(synthesizeSegments([{ hz: 1900, s: 0.05 }], { lead: 0, tail: 0 }), new Float32Array(48000)))
+  for (let i = Math.round(0.06 * 48000); i < rx.avail; i++) assert.equal(rx.freq[i], 0, `sample ${i}`)
+})
+
+console.log('Round trip')
+for (const modeId of ['robot36', 'martin1']) for (const sr of [48000, 44100]) test(`${SSTV_MODES[modeId].name} at ${sr} Hz, 128-sample blocks`, () => {
+  const r = receive(encodeSstv(cards[modeId], modeId, { sampleRate: sr }), sr)
+  assert.deepEqual(r.kinds, ['start', 'end'])
+  console.log(`      ${fmt(expectImage(r, modeId))}`)
+})
+test('result does not depend on the block size (1, 37, 4096, whole file)', () => {
+  const sr = 44100, audio = addNoise(encodeSstv(cards.robot36, 'robot36', { sampleRate: sr }), 0.05, 9)
+  const ref = receive(audio, sr).images[0]
+  for (const chunk of [1, 37, 4096, audio.length]) {
+    const r = receive(audio, sr, { chunk })
+    assert.deepEqual(r.kinds, ['start', 'end'], `chunk ${chunk}`)
+    assert.ok(r.images[0].every((v, i) => v === ref[i]), `chunk ${chunk} differs`)
+  }
+})
+test('rows arrive in order, cover the whole image once, Robot in pairs', () => {
+  for (const modeId of ['robot36', 'martin1']) {
+    const r = receive(encodeSstv(cards[modeId], modeId), 48000), m = SSTV_MODES[modeId]
+    const rows = r.events.filter(e => e.type === 'rows')
+    let next = 0
+    for (const e of rows) { assert.equal(e.y0, next); assert.equal(e.y1 - e.y0, modeId === 'robot36' ? 2 : 1); next = e.y1 }
+    assert.equal(next, m.height)
+  }
+})
+test('pure colour and grey patches come back within ±3 per channel (patch centres)', () => {
+  for (const modeId of ['robot36', 'martin1']) {
+    const m = SSTV_MODES[modeId], card = patchCard(m.width, m.height)
+    const r = receive(encodeSstv(card, modeId), 48000), img = r.images[0], pw = m.width / PATCHES.length
+    assert.equal(r.events.find(e => e.type === 'end')?.complete, true)
+    PATCHES.forEach((c, p) => {
+      const cx = Math.round((p + 0.5) * pw), sum = [0, 0, 0]; let n = 0
+      for (let y = 100; y < 140; y++) for (let x = cx - 6; x < cx + 6; x++) { for (let k = 0; k < 3; k++) sum[k] += img[(y * m.width + x) * 4 + k]; n++ }
+      sum.forEach((s, k) => assert.ok(Math.abs(s / n - c[k]) <= 3, `${modeId} patch ${c}: channel ${'RGB'[k]} = ${(s / n).toFixed(1)}`))
+    })
+  }
+})
+
+console.log('Impairments')
+test('3 s of noise and 1 s of silence before the header', () => {
+  const sr = 48000, r = rng(4), pre = new Float32Array(sr * 3).map(() => 0.2 * gauss(r))
+  const res = receive(concat(pre, new Float32Array(sr), encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })), sr)
+  assert.deepEqual(res.kinds, ['start', 'end']); expectImage(res, 'robot36')
+})
+// Noise. A discriminator with a ±1 kHz filter turns white noise into
+// zero-mean pixel noise whose size is set by the SNR, not by the decoder: on a
+// flat grey card the same noise gives this floor. The test card must stay
+// within the floor plus the clean-decode error (+20 % margin), and its 8 × 8
+// block averages, where the noise cancels, must match the original closely.
+function noisy(modeId, sigma, seed, sampleRate) {
+  const m = SSTV_MODES[modeId], grey = solid(m.width, m.height, [128, 128, 128])
+  const floorRes = receive(addNoise(encodeSstv(grey, modeId, { sampleRate }), sigma, seed), sampleRate)
+  const floor = errors(floorRes.images[0], grey.data, m.width)
+  const res = receive(addNoise(encodeSstv(cards[modeId], modeId, { sampleRate }), sigma, seed), sampleRate)
+  const e = expectImage(res, modeId, { luma: 1.2 * (floor.luma + LIMIT[modeId].luma), rgb: 1.2 * (Math.max(...floor.rgb) + LIMIT[modeId].rgb), label: modeId })
+  const block = blockError(res.images[0], cards[modeId].data, m.width, m.height)
+  assert.ok(block < LIMIT[modeId].luma, `${modeId} 8×8 block luma error ${block.toFixed(2)}`)
+  console.log(`      ${modeId}: ${fmt(e)} · grey-card floor luma ${floor.luma.toFixed(2)} · 8×8 blocks ${block.toFixed(2)}`)
+}
+test('moderate Gaussian noise (σ = 0.1 on amplitude 0.6, 18 dB over the whole band)', () => {
+  for (const modeId of ['robot36', 'martin1']) noisy(modeId, 0.1, 7, 44100)
+})
+test('SNR fixed at 10 dB over the whole band (σ² = A²/20)', () => {
+  for (const modeId of ['robot36', 'martin1']) noisy(modeId, Math.sqrt(0.6 ** 2 / 2 / 10), 13, 48000)
+})
+for (const off of [-120, -60, 60, 120]) test(`tuning offset ${off > 0 ? '+' : ''}${off} Hz is measured on the leader and removed`, () => {
+  for (const modeId of off === 120 || off === -120 ? ['robot36', 'martin1'] : ['robot36']) {
+    const res = receive(encodeSstv(cards[modeId], modeId, { offsetHz: off }), 48000)
+    const start = res.events.find(e => e.type === 'start')
+    assert.ok(start && Math.abs(start.offsetHz - off) < 5, `${modeId} measured ${start?.offsetHz}`)
+    expectImage(res, modeId, { label: `${modeId} ${off} Hz` })
+  }
+})
+test('clock error of 0.1 % (decoded at sampleRate × 1.001) is tracked to the last line', () => {
+  for (const modeId of ['robot36', 'martin1']) {
+    const res = receive(encodeSstv(cards[modeId], modeId, { sampleRate: 48000 }), 48000 * 1.001)
+    console.log(`      ${modeId}: ${fmt(expectImage(res, modeId, { label: modeId }))}`)
+    const rows = SSTV_MODES[modeId].height
+    const tail = errors(res.images[0], cards[modeId].data, 320, [rows - 40, rows])
+    assert.ok(tail.luma < LIMIT[modeId].luma, `${modeId} last 40 rows luma ${tail.luma.toFixed(2)}`)
+  }
+})
+test('offset and clock error together (−120 Hz, −0.1 %; +120 Hz, +0.1 %), clean and with noise', () => {
+  for (const [off, k, modeId] of [[-120, 1 / 1.001, 'martin1'], [120, 1.001, 'robot36']]) {
+    const audio = encodeSstv(cards[modeId], modeId, { sampleRate: 44100, offsetHz: off })
+    expectImage(receive(audio, 44100 * k), modeId, { label: `${modeId} ${off} Hz ${k}` })
+    const res = receive(addNoise(audio, 0.05, 3), 44100 * k)
+    expectImage(res, modeId, { luma: 10, rgb: 16, label: `${modeId} ${off} Hz ${k} noisy` })
+    const block = blockError(res.images[0], cards[modeId].data, 320, SSTV_MODES[modeId].height)
+    assert.ok(block < LIMIT[modeId].luma, `${modeId} 8×8 blocks ${block.toFixed(2)}`)
+  }
+})
+test('amplitude 0.01 (−40 dB) decodes as well as full level', () => {
+  expectImage(receive(encodeSstv(cards.martin1, 'martin1', { amplitude: 0.01 }), 48000), 'martin1')
+  expectImage(receive(encodeSstv(cards.robot36, 'robot36', { amplitude: 0.01, sampleRate: 44100 }), 44100), 'robot36')
+})
+test('clipped input (×10 and saturated at ±1) still decodes', () => {
+  for (const modeId of ['robot36', 'martin1']) {
+    const clipped = encodeSstv(cards[modeId], modeId).map(v => Math.max(-1, Math.min(1, v * 10)))
+    console.log(`      ${modeId}: ${fmt(expectImage(receive(clipped, 48000), modeId, { label: modeId }))}`)
+  }
+})
+test('1 s of silence in the middle of a Martin M1: resynchronises and finishes', () => {
+  const sr = 48000, audio = encodeSstv(cards.martin1, 'martin1', { sampleRate: sr })
+  const at = Math.round((0.2 + 0.91 + 100 * 0.446446 + 0.1) * sr)
+  audio.fill(0, at, at + sr)
+  const res = receive(audio, sr)
+  assert.deepEqual(res.kinds, ['start', 'end']); assert.equal(res.events.find(e => e.type === 'end').complete, true)
+  const before = errors(res.images[0], cards.martin1.data, 320, [0, 100]), after = errors(res.images[0], cards.martin1.data, 320, [104, 256])
+  assert.ok(before.luma < 2 && after.luma < 2, `before ${before.luma.toFixed(2)}, after ${after.luma.toFixed(2)}`)
+})
+test('1 s of silence inserted (timing shifted): ends incomplete, then decodes the next image', () => {
+  const sr = 48000, audio = encodeSstv(cards.martin1, 'martin1', { sampleRate: sr })
+  const at = Math.round((0.2 + 0.91 + 100 * 0.446446 + 0.1) * sr)
+  const res = receive(concat(audio.subarray(0, at), new Float32Array(sr), audio.subarray(at), encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })), sr)
+  const ends = res.events.filter(e => e.type === 'end')
+  assert.equal(res.events.filter(e => e.type === 'start').length, 2, res.kinds.join(','))
+  assert.equal(ends.length, 2); assert.equal(ends[1].complete, true)
+  const first = errors(res.images[0], cards.martin1.data, 320, [0, 100])
+  assert.ok(first.luma < 2, `lines before the gap ${first.luma.toFixed(2)}`)
+  expectImage(res, 'robot36', { index: 1 })
+})
+
+console.log('False positives and header checks')
+test('30 s of pure noise produce no image', () => {
+  const sr = 48000, r = rng(17)
+  assert.deepEqual(receive(new Float32Array(sr * 30).map(() => 0.3 * gauss(r)), sr).kinds, [])
+})
+test('isolated tones and leader-like bursts without a valid header produce no image', () => {
+  const sr = 44100, opts = { sampleRate: sr, lead: 0.1, tail: 0.1 }
+  const cases = [
+    [{ hz: 1900, s: 3 }], [{ hz: 1200, s: 2 }], [{ hz: 1500, s: 1 }, { hz: 2300, s: 1 }],
+    [{ hz: 1900, s: 0.3 }, { hz: 1200, s: 0.2 }, { hz: 1900, s: 0.3 }, { hz: 1200, s: 0.4 }], // break too long
+    [{ hz: 1900, s: 0.3 }, { hz: 1200, s: 0.01 }, { hz: 1900, s: 0.3 }], // header without VIS
+    [{ hz: 1900, s: 0.3 }, { hz: 1200, s: 0.01 }, { hz: 1900, s: 0.3 }, { hz: 1200, s: 0.3 }] // all-zero bits at 1200 Hz
+  ]
+  for (const segs of cases) assert.deepEqual(receive(synthesizeSegments(segs, opts), sr).kinds, [], JSON.stringify(segs.map(s => s.hz)))
+})
+test('wrong parity is rejected', () => {
+  for (const modeId of ['robot36', 'martin1']) {
+    assert.deepEqual(receive(encodeSstv(cards[modeId], modeId, { parity: 0 }), 48000).kinds, [], modeId)
+  }
+})
+test('unknown VIS is ignored and a valid image after it is still received', () => {
+  const sr = 48000
+  const unknown = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr, vis: 0x2a, parity: 1 }) // 42 = 0101010b, three ones
+  const res = receive(concat(unknown, encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })), sr)
+  assert.deepEqual(res.kinds, ['start', 'end']); expectImage(res, 'robot36')
+})
+test('two images in one stream (Robot 36 then Martin M1) are both received', () => {
+  const sr = 44100
+  const res = receive(concat(encodeSstv(cards.robot36, 'robot36', { sampleRate: sr }), encodeSstv(cards.martin1, 'martin1', { sampleRate: sr })), sr)
+  assert.deepEqual(res.kinds, ['start', 'end', 'start', 'end'])
+  expectImage(res, 'robot36', { index: 0 }); expectImage(res, 'martin1', { index: 1 })
+  assert.notEqual(res.images[0], res.images[1], 'a new image buffer per start')
+})
+test('header cut short (inside the VIS) produces no image', () => {
+  const sr = 48000, audio = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })
+  assert.deepEqual(receive(audio.subarray(0, Math.round((0.2 + 0.75) * sr)), sr).kinds, [])
+})
+test('transmission cut after 30 lines: lost and incomplete end in silence; incomplete end on finish()', () => {
+  const sr = 48000, audio = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })
+  const cut = audio.subarray(0, Math.round((0.2 + 0.91 + 30 * 0.15) * sr))
+  const silent = receive(concat(cut, new Float32Array(sr * 4)), sr)
+  assert.deepEqual(silent.kinds, ['start', 'lost', 'end']); assert.equal(silent.events.find(e => e.type === 'end').complete, false)
+  const finished = receive(cut, sr)
+  assert.deepEqual(finished.kinds, ['start', 'end']); assert.equal(finished.events.find(e => e.type === 'end').complete, false)
+  const r = new SstvReceiver(sr); r.push(cut); r.finish(); assert.equal(r.state, 'idle')
+  assert.ok(errors(silent.images[0], cards.robot36.data, 320, [0, 28]).luma < 3)
+})
+
+console.log(`\n${passed} SSTV assertions passed`)
