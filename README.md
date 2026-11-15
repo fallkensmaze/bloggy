@@ -122,3 +122,6 @@ de Firestore por separado y revisar las limitaciones del hosting estático.
 ## Licencia
 
 Proyecto personal de Física Médica.
+
+<!-- Prueba de acceso de Gertru (2026-11-15): sin efecto en la web. -->
+
