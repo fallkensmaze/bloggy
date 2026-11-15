@@ -145,23 +145,45 @@ export function sstvLowpass(sampleRate, cutoff = 1000) {
 const RING = 1 << 17, MASK = RING - 1 // ≈2.7 s at 48 kHz of instantaneous frequency
 const CHUNK = 2048 // analysis runs at least this often, whatever the push size
 const MIX_HZ = 1700
+const HPF_HZ = 400
+const parity7 = v => { let p = 0; for (; v; v >>= 1) p ^= v & 1; return p }
+
+// Pixel window as a fraction of the pixel: the central half (sharpest) at
+// ≥ 16 dB of estimated SNR, widening linearly to two pixels at ≤ 4 dB. Below
+// the FM threshold the error of a pixel is set by the samples averaged, not
+// by the decoder, so resolution is traded for noise only when noise dominates.
+export function pixelWindow(snrDb) { return 0.5 + 1.5 * clamp((16 - snrDb) / 12, 0, 1) }
 
 export class SstvReceiver {
   constructor(sampleRate) {
     if (!(sampleRate >= 8000)) throw new Error('La frecuencia de muestreo debe ser de al menos 8 kHz.')
     this.sampleRate = sampleRate
-    this.h = sstvLowpass(sampleRate); this.taps = this.h.length; this.delay = (this.taps - 1) / 2
+    this.h = sstvLowpass(sampleRate); this.taps = this.h.length
+    // 2nd-order Butterworth high-pass at 400 Hz (bilinear) ahead of the mixer:
+    // the short FIR alone rejects 50 Hz mains hum (1650 Hz from the mixer) by
+    // only ~16 dB, and room rumble and hum reach a phone microphone. Its phase
+    // delay in the SSTV band (~2 samples at 48 kHz, measured on tone steps) is
+    // added to the FIR group delay.
+    const K = Math.tan(Math.PI * HPF_HZ / sampleRate), nrm = 1 / (1 + Math.SQRT2 * K + K * K)
+    this.hb0 = nrm; this.ha1 = 2 * (K * K - 1) * nrm; this.ha2 = (1 - Math.SQRT2 * K + K * K) * nrm
+    this.hs1 = 0; this.hs2 = 0
+    this.delay = (this.taps - 1) / 2 + Math.round(2 * sampleRate / 48000)
+    // Converts the SNR measured after the FIR into SNR in a 3 kHz audio band
+    // (white noise): signal A²/2 → A²/4 after mixing, noise σ²·Σh² after the FIR.
+    this.snrScale = 2 * this.h.reduce((a, v) => a + v * v, 0) * sampleRate / 6000
     this.bufR = new Float64Array(this.taps * 2); this.bufI = new Float64Array(this.taps * 2); this.bp = 0
     const w = 2 * Math.PI * MIX_HZ / sampleRate
     this.rotC = Math.cos(w); this.rotS = Math.sin(w); this.oc = 1; this.os = 0
     this.zr = 0; this.zi = 0; this.zp = 0; this.level = 0; this.levelAlpha = 1 / sampleRate // ~1 s
-    this.freq = new Float32Array(RING); this.n = 0; this.avail = 0
+    this.freq = new Float32Array(RING); this.pow = new Float32Array(RING); this.n = 0; this.avail = 0
+    this.edgeBuf = new Float64Array(Math.ceil(0.05 * sampleRate)); this.visRead = new Float64Array(8)
     this.events = []
     this.bs = 2 * MS * sampleRate
     this.scan = 0
-    this.hdr = { phase: 0, l1: 0, x: 0, b: 0, l2: 0, sum: 0, cnt: 0, lastLEnd: 0 }
+    this.hdr = { phase: 0, l1: 0, x: 0, b: 0, l2: 0, sum: 0, cnt: 0, lastLEnd: 0, b2: 0, bStart: 0 }
     this.vis = null
-    this.state = 'idle'; this.lineIndex = 0; this.mode = null; this.image = null; this.offset = 0
+    this.state = 'idle'; this.lineIndex = 0; this.mode = null; this.image = null; this.offset = 0; this.gain = 1
+    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrN = 0; this.window = 0.5
     this.histX = new Float64Array(16); this.histY = new Float64Array(16); this.histN = 0; this.histAt = 0
     this.yRows = [new Float32Array(320), new Float32Array(320)]
     this.ry = new Float32Array(160).fill(128); this.by = new Float32Array(160).fill(128)
@@ -186,12 +208,23 @@ export class SstvReceiver {
     return this.events
   }
 
+  // Estimated SNR (dB in a 3 kHz band) of the image being received, from the
+  // envelope moments of the last lines; null when no image is being received.
+  get snrDb() {
+    if (this.state !== 'image' || !(this.m2 > 0)) return null
+    // Constant-envelope signal S plus complex Gaussian noise N:
+    // E|z|² = S + N and E|z|⁴ = S² + 4SN + 2N², so S² = 2·M2² − M4.
+    const S = Math.sqrt(Math.max(0, 2 * this.m2 * this.m2 - this.m4)), N = this.m2 - S
+    return 10 * Math.log10(Math.max(1e-3, S / Math.max(N, this.m2 * 1e-4)) * this.snrScale)
+  }
+
   demod(x, from, to) {
-    const { h, taps, bufR, bufI, rotC, rotS, freq, delay } = this
+    const { h, taps, bufR, bufI, rotC, rotS, freq, pow, delay, hb0, ha1, ha2 } = this
     const k = this.sampleRate / (2 * Math.PI)
-    let { oc, os, bp, zr, zi, zp, level, n } = this
+    let { oc, os, bp, zr, zi, zp, level, n, hs1, hs2 } = this
     for (let i = from; i < to; i++) {
-      const v = x[i]
+      const u = x[i], v = hb0 * u + hs1
+      hs1 = -2 * hb0 * u - ha1 * v + hs2; hs2 = hb0 * u - ha2 * v
       bp = bp === 0 ? taps - 1 : bp - 1
       bufR[bp] = bufR[bp + taps] = v * oc; bufI[bp] = bufI[bp + taps] = -v * os
       const c = oc * rotC - os * rotS; os = os * rotC + oc * rotS; oc = c
@@ -206,12 +239,12 @@ export class SstvReceiver {
       if (p > floor && zp > floor) f = Math.atan2(yi * zr - yr * zi, yr * zr + yi * zi) * k + MIX_HZ
       zr = yr; zi = yi; zp = p
       const at = n - delay
-      if (at >= 0) freq[at & MASK] = f
+      if (at >= 0) { freq[at & MASK] = f; pow[at & MASK] = p }
       n++
     }
     // Keep the oscillator on the unit circle.
     const g = 1 / Math.hypot(oc, os); oc *= g; os *= g
-    Object.assign(this, { oc, os, bp, zr, zi, zp, level, n })
+    Object.assign(this, { oc, os, bp, zr, zi, zp, level, n, hs1, hs2 })
     this.avail = Math.max(0, n - delay)
   }
 
@@ -228,6 +261,10 @@ export class SstvReceiver {
     for (let i = i0; i < i1; i++) { const f = freq[i & MASK]; if (Math.abs(f - m) <= lim) { s2 += f; c2++ } }
     return c2 ? s2 / c2 : m
   }
+  // A reading of the discriminator back to a tone: below the FM threshold
+  // every reading is pulled towards the centre of the filter, 1700 Hz, by the
+  // contrast gain measured on the VIS header; then the offset is removed.
+  tone(f) { return MIX_HZ + (f - MIX_HZ) / this.gain - this.offset }
 
   analyze() {
     for (;;) {
@@ -242,34 +279,40 @@ export class SstvReceiver {
     }
   }
 
-  resetHeader() { Object.assign(this.hdr, { phase: 0, l1: 0, x: 0, b: 0, l2: 0, sum: 0, cnt: 0 }) }
+  resetHeader() { Object.assign(this.hdr, { phase: 0, l1: 0, x: 0, b: 0, l2: 0, sum: 0, cnt: 0, b2: 0, bStart: 0 }) }
 
   // 2 ms blocks: L leader (1900 ± 200), B break/bit (900–1500), X other.
-  // ≥100 ms L, a 3–12 block break, ≥100 ms L, then B is the start bit.
+  // ≥100 ms L, a 3–14 block break, ≥100 ms L, then two B blocks are the start
+  // bit. Up to 4 stray blocks in a row (X, or a lone B inside a leader) are
+  // tolerated, as noise near the FM threshold produces them; the VIS checks
+  // that follow are what reject a false header.
   headerBlock(m, start, end) {
     const cls = Math.abs(m - 1900) <= 200 ? 'L' : m >= 900 && m <= 1500 ? 'B' : 'X'
     const h = this.hdr
     if (h.phase === 0) {
-      if (cls === 'L') { h.l1++; h.x = 0 } else if (cls === 'X') { if (!(h.l1 > 0 && ++h.x <= 2)) { h.l1 = 0; h.x = 0 } }
-      else if (h.l1 >= 50) { h.phase = 1; h.b = 1; h.x = 0 } else { h.l1 = 0; h.x = 0 }
+      if (cls === 'L') { h.l1++; h.x = 0 }
+      else if (cls === 'B' && h.l1 >= 50) { h.phase = 1; h.b = 1; h.x = 0 }
+      else if (!(h.l1 > 0 && ++h.x <= 4)) { h.l1 = 0; h.x = 0 }
     } else if (h.phase === 1) {
-      if (cls === 'B') { if (++h.b > 12) this.resetHeader() } else if (cls === 'X') { if (++h.x > 2) this.resetHeader() }
-      else if (h.b >= 3) Object.assign(h, { phase: 2, l2: 1, sum: m, cnt: 1, lastLEnd: end, x: 0 })
-      else { this.resetHeader(); h.l1 = 1 }
+      if (cls === 'B') { if (++h.b > 14) this.resetHeader() } else if (cls === 'X') { if (++h.x > 2) this.resetHeader() }
+      else if (h.b >= 3) Object.assign(h, { phase: 2, l2: 1, sum: m, cnt: 1, lastLEnd: end, x: 0, b2: 0 })
+      else { h.phase = 0; h.l1 += h.b + 1; h.x = 0 } // a stray B inside the first leader
     } else {
-      if (cls === 'L') { h.l2++; h.sum += m; h.cnt++; h.lastLEnd = end; h.x = 0 }
-      else if (cls === 'X') { if (++h.x > 2) this.resetHeader() }
-      else if (h.l2 >= 50) {
-        this.vis = { t0: (h.lastLEnd + start) / 2, off: clamp(h.sum / h.cnt - 1900, -150, 150) }
-        this.resetHeader()
-      } else this.resetHeader()
+      if (cls === 'L') { h.l2++; h.sum += m; h.cnt++; h.lastLEnd = end; h.x = 0; h.b2 = 0 }
+      else if (cls === 'B' && h.l2 >= 50) {
+        if (h.b2++ === 0) h.bStart = start
+        else {
+          this.vis = { t0: (h.lastLEnd + h.bStart) / 2, lead: h.sum / h.cnt, off: clamp(h.sum / h.cnt - 1900, -150, 150) }
+          this.resetHeader()
+        }
+      } else if (++h.x > 4) this.resetHeader()
     }
   }
 
   readVis() {
-    const sr = this.sampleRate, { off } = this.vis
+    const sr = this.sampleRate, { off, lead } = this.vis
     let t0 = this.vis.t0
-    if (this.avail < t0 + 0.32 * sr) return false
+    if (this.avail < t0 + 1.25 * sr) return false // the bits, and three Martin lines for syncScore
     this.vis = null
     // Refine t0 on the 1550 Hz crossing (midpoint of 1900 → 1200) nearest the coarse estimate.
     let best = null
@@ -281,38 +324,89 @@ export class SstvReceiver {
       }
     }
     if (best !== null) t0 = best
-    const bit = k => this.mean(t0 + ((k + 0.5) * 30 - 6) * MS * sr, t0 + ((k + 0.5) * 30 + 6) * MS * sr) - off
-    const startBit = bit(0), stopBit = bit(9)
-    if (Math.abs(startBit - 1200) > 150 || Math.abs(stopBit - 1200) > 150) return true
-    let code = 0, ones = 0
-    for (let k = 0; k < 8; k++) {
-      const f = bit(k + 1)
-      if (f < 1000 || f > 1400) return true
-      if (f < 1200) { ones++; if (k < 7) code |= 1 << k }
+    // Below the FM threshold every reading is pulled towards 1700 Hz:
+    // f_read ≈ 1700 + g·(f + offset − 1700), with a contrast gain g < 1. So
+    // the data bits are split at the midpoint of their own readings (every
+    // known VIS has ones and zeros), and g and the offset come from the leader
+    // against the mean of the bits, whose true value is known once they are
+    // decoded. Without noise g = 1 and this is the plain reading.
+    const raw = k => this.mean(t0 + ((k + 0.5) * 30 - 10) * MS * sr, t0 + ((k + 0.5) * 30 + 10) * MS * sr)
+    const r = this.visRead
+    let lo = Infinity, hi = -Infinity
+    for (let k = 0; k < 8; k++) { r[k] = raw(k + 1); lo = Math.min(lo, r[k]); hi = Math.max(hi, r[k]) }
+    const thr = (lo + hi) / 2
+    let byte = 0, sum = 0
+    for (let k = 0; k < 8; k++) { sum += r[k]; if (r[k] < thr) byte |= 1 << k }
+    // Soft decision between the known codes (byte with even parity): the score
+    // of a code adds each reading's distance to the threshold, signed by the
+    // bit the code expects. The best code must be at most one bit from the
+    // hard decision, that bit must be unsure, and the runner-up must trail
+    // clearly: Robot 36 and Martin M1 are only two bits apart, and a clean
+    // header with bad parity or an unknown code is rejected as before.
+    let mode = null, top = -Infinity, second = -Infinity, word = 0
+    for (const m of BY_VIS.values()) {
+      const w = m.vis | parity7(m.vis) << 7
+      let sc = 0
+      for (let k = 0; k < 8; k++) sc += (w >> k) & 1 ? thr - r[k] : r[k] - thr
+      if (sc > top) { second = top; top = sc; mode = m; word = w } else if (sc > second) second = sc
     }
-    if (ones & 1) return true // even parity
-    const mode = BY_VIS.get(code)
-    if (!mode) return true
+    const diff = byte ^ word
+    if (diff & (diff - 1)) return true // two or more bits away
+    if (diff && !(Math.abs(r[31 - Math.clz32(diff)] - thr) < 0.25 * (hi - lo))) return true
+    if (top - second < 0.5 * (hi - lo)) return true
+    // Still close (a clean header leads by twice the spread): let the first
+    // three line syncs decide between the two modes.
+    if (top - second < 1.5 * (hi - lo)) {
+      this.offset = clamp(lead - 1900, -150, 150)
+      let other = null, sOther = -Infinity
+      for (const m of BY_VIS.values()) if (m !== mode) { const v = this.syncScore(m, t0 + 0.3 * sr); if (v > sOther) { sOther = v; other = m } }
+      if (sOther > this.syncScore(mode, t0 + 0.3 * sr)) { mode = other; word = mode.vis | parity7(mode.vis) << 7 }
+    }
+    let ones = 0
+    for (let k = 0; k < 8; k++) ones += (word >> k) & 1
+    const g = (lead - sum / 8) / (1900 - (ones * 1100 + (8 - ones) * 1300) / 8)
+    if (!(g >= 0.4 && g <= 1.15) || hi - lo < 100 * g || hi - lo > 300 * g) return true
+    this.gain = Math.min(1, g); this.offset = clamp((lead - MIX_HZ) / g + MIX_HZ - 1900, -150, 150)
+    if (Math.abs(this.tone(raw(0)) - 1200) > 250 || Math.abs(this.tone(raw(9)) - 1200) > 250) return true
+    for (let k = 0; k < 8; k++) { const f = this.tone(r[k]); if (f < 950 || f > 1450) return true }
     // t0 is the start of the start bit: ten 30 ms bits, then line 0.
-    this.startImage(mode, t0 + 0.3 * sr, off)
+    this.startImage(mode, t0 + 0.3 * sr)
     return true
   }
 
-  startImage(mode, lineStart, off) {
-    this.mode = mode; this.offset = off; this.state = 'image'; this.lineIndex = 0
+  // Mean sync-ness (see findEdge) over the central half of the syncs of the
+  // first three lines if the picture starting at t were in this mode.
+  syncScore(mode, t) {
+    const sr = this.sampleRate, S = mode.syncMs * MS * sr, P = mode.lineMs * MS * sr
+    let s = 0, n = 0
+    for (let i = 0; i < 3; i++) for (let j = Math.ceil(t + i * P + 0.25 * S); j < t + i * P + 0.75 * S; j++) {
+      const f = this.freq[j & MASK]; n++
+      if (f !== 0) s += clamp((1350 + this.offset - f) / 150, -1, 1)
+    }
+    return s / n
+  }
+
+  startImage(mode, lineStart) {
+    this.mode = mode; this.state = 'image'; this.lineIndex = 0
     this.expected = lineStart; this.misses = 0; this.histN = 0; this.histAt = 0
+    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrN = 0; this.window = 0.5
     this.image = new Uint8ClampedArray(mode.width * mode.height * 4)
     for (let i = 3; i < this.image.length; i += 4) this.image[i] = 255
     this.ry.fill(128); this.by.fill(128)
-    this.events.push({ type: 'start', mode: mode.id, name: mode.name, width: mode.width, height: mode.height, vis: mode.vis, offsetHz: off })
+    this.events.push({ type: 'start', mode: mode.id, name: mode.name, width: mode.width, height: mode.height, vis: mode.vis, offsetHz: this.offset })
   }
 
   endImage(complete, at) {
-    this.events.push({ type: 'end', complete, mode: this.mode.id, lines: this.lineIndex })
+    this.events.push({ type: 'end', complete, mode: this.mode.id, lines: this.lineIndex, snrDb: this.snrN ? this.snrSum / this.snrN : null })
     this.state = 'idle'; this.scan = Math.max(this.scan, at); this.resetHeader()
   }
 
-  // Least-squares line start over the last ≤16 sync edges found.
+  // Least-squares line start over the last ≤16 sync edges found. With noisy
+  // edges the slope is pulled towards the nominal period, as a prior of
+  // ±0.05 % on the clock weighted against the scatter of the edges (λ =
+  // σ²/σ_b², at most 20 lines²): a few jittery edges cannot walk the line off
+  // the picture, and clean edges keep the plain fit, so a real clock error
+  // (0.1 %) is still followed exactly.
   fit() {
     const n = this.histN
     if (n < 4) return null
@@ -322,29 +416,47 @@ export class SstvReceiver {
     let sxy = 0, sxx = 0
     for (let i = 0; i < n; i++) { const dx = this.histX[i] - mx; sxy += dx * (this.histY[i] - my); sxx += dx * dx }
     const nominal = this.mode.lineMs * MS * this.sampleRate
-    const slope = sxx > 0 ? sxy / sxx : nominal
+    let ss = 0
+    for (let i = 0; i < n; i++) { const r = this.histY[i] - my - sxy / sxx * (this.histX[i] - mx); ss += r * r }
+    const lam = Math.min(20, ss / Math.max(1, n - 2) / (5e-4 * nominal) ** 2)
+    const slope = (sxy + lam * nominal) / (sxx + lam)
     if (Math.abs(slope / nominal - 1) > 0.02) return null
     return { a: my - slope * mx, b: slope }
   }
 
-  // Rising edge of the sync pulse: first upward crossing of 1350 Hz (offset
-  // removed) preceded by ≥60 % of a sync length in the sync band and followed
-  // by ≥60 % of 0.5 ms above it.
+  // Rising edge of the sync pulse in [from, to]. Each sample gets a soft
+  // "sync-ness" c(f) = clamp((1350 − f)/150, −1, 1), offset removed (+1 on the
+  // 1200 Hz sync, −1 on the porch and picture). The edge is where the mean of
+  // c over the sync length before it is highest — a matched filter that the
+  // porch, ambiguous in noise, cannot bias — and it counts only if that mean
+  // beats the mean over the same length after it by ≥ 0.6 (2 when clean, 0
+  // on average for noise). On line 0 the VIS stop bit before the sync is
+  // also 1200 Hz, so there the first millisecond after the edge is
+  // subtracted. Prefix sums over a preallocated buffer keep it linear; the
+  // sub-sample position is the 1350 Hz up-crossing nearest the best candidate.
   findEdge(from, to, S) {
-    const { freq, offset: off } = this
-    const post = Math.max(2, Math.round(0.5 * MS * this.sampleRate))
-    for (let j = Math.ceil(from); j <= to; j++) {
-      const g = freq[j & MASK] - off, gp = freq[(j - 1) & MASK] - off
-      if (freq[j & MASK] === 0 || g < 1350 || gp >= 1350) continue
-      let below = 0
-      for (let i = j - Math.round(S); i < j; i++) { const f = freq[i & MASK]; if (f !== 0 && f - off > 900 && f - off < 1350) below++ }
-      if (below < 0.6 * S) continue
-      let above = 0
-      for (let i = j; i < j + post; i++) if (freq[i & MASK] - off >= 1350) above++
-      if (above < 0.6 * post) continue
-      return freq[(j - 1) & MASK] === 0 ? j : j - 1 + (1350 - gp) / (g - gp)
+    const { freq, offset: off, edgeBuf: c } = this
+    const Si = Math.round(S), P = Math.round(MS * this.sampleRate), first = this.lineIndex === 0
+    const j0 = Math.ceil(from), j1 = Math.floor(to), base = j0 - Si
+    const len = j1 + Si - base
+    if (len + 1 > c.length) return null
+    c[0] = 0
+    for (let k = 0; k < len; k++) {
+      const f = freq[(base + k) & MASK]
+      c[k + 1] = c[k] + (f === 0 ? 0 : clamp((1350 + off - f) / 150, -1, 1))
     }
-    return null
+    let best = -Infinity, bj = -1
+    for (let j = j0; j <= j1; j++) {
+      const k = j - base, pre = (c[k] - c[k - Si]) / Si, score = first ? pre - (c[k + P] - c[k]) / P : pre
+      if (pre - (c[k + Si] - c[k]) / Si >= 0.6 && score > best) { best = score; bj = j }
+    }
+    if (bj < 0) return null
+    const r = Math.round(0.3 * MS * this.sampleRate)
+    for (let d = 0; d <= r; d++) for (let s = -1; s <= 1; s += 2) {
+      const j = bj + s * d, g = freq[j & MASK] - off, gp = freq[(j - 1) & MASK] - off
+      if (freq[j & MASK] !== 0 && freq[(j - 1) & MASK] !== 0 && g >= 1350 && gp < 1350) return j - 1 + (1350 - gp) / (g - gp)
+    }
+    return bj
   }
 
   decodeLine() {
@@ -353,7 +465,9 @@ export class SstvReceiver {
     const e = this.expected
     if (this.avail < e + nominal + 25 * MS * sr) return false
     let fit = this.fit()
-    const edge = this.findEdge(e + S - 6 * MS * sr, e + S + 10 * MS * sr, S)
+    // Search around the fitted line once there is one, else widely around the expected start.
+    const pred = fit ? fit.a + fit.b * this.lineIndex + S : null
+    const edge = pred === null ? this.findEdge(e + S - 6 * MS * sr, e + S + 10 * MS * sr, S) : this.findEdge(pred - 1.5 * MS * sr, pred + 1.5 * MS * sr, S)
     let start = null
     if (edge !== null) {
       start = edge - S
@@ -369,6 +483,7 @@ export class SstvReceiver {
     }
     const lineStart = fit ? fit.a + fit.b * this.lineIndex : start ?? e
     const period = fit ? fit.b : nominal
+    this.measureSnr(lineStart, period)
     // Inside the line, positions stretch with the measured period: with a
     // sound-card clock error the last channel of a Martin line would otherwise
     // land most of a pixel off.
@@ -379,12 +494,28 @@ export class SstvReceiver {
     return true
   }
 
-  // Pixel value 0..1 of pixel k among n spread over [t, t + dur): central 50 %.
+  // Envelope moments of the line, averaged over the last lines (≈3), give the
+  // SNR estimate and from it the pixel window. Only samples of this line are
+  // read, so the result does not depend on how the input was split in blocks.
+  measureSnr(t, period) {
+    const { pow } = this, i0 = Math.ceil(t), i1 = Math.ceil(t + period)
+    let s = 0, q = 0
+    for (let i = i0; i < i1; i++) { const p = pow[i & MASK]; s += p; q += p * p }
+    const m2 = s / (i1 - i0), m4 = q / (i1 - i0), a = this.m2 > 0 ? 0.3 : 1
+    this.m2 += a * (m2 - this.m2); this.m4 += a * (m4 - this.m4)
+    const snr = this.snrDb
+    if (snr === null) return // silent line: keep the last window
+    this.snrSum += snr; this.snrN++
+    this.window = pixelWindow(snr)
+  }
+
+  // Pixel value 0..1 of pixel k among n spread over [t, t + dur): robust mean
+  // over a window centred on the pixel, `this.window` pixels wide.
   scanLine(t, dur, n, out, scale) {
-    const w = dur / n, off = this.offset
+    const w = dur / n, m = (1 - this.window) / 2
     for (let k = 0; k < n; k++) {
       const a = t + k * w
-      out[k] = clamp((this.mean(a + 0.25 * w, a + 0.75 * w) - off - 1500) / 800, 0, 1) * scale
+      out[k] = clamp((this.tone(this.mean(a + m * w, a + (1 - m) * w)) - 1500) / 800, 0, 1) * scale
     }
   }
 
@@ -393,7 +524,7 @@ export class SstvReceiver {
     const luma = this.yRows[odd]
     this.scanLine(L0 + (9 + R36.porch) * ms, R36.y * ms, 320, luma, 255)
     const sepAt = L0 + (9 + R36.porch + R36.y) * ms
-    const isBy = this.mean(sepAt + 1.5 * ms, sepAt + 3 * ms) - this.offset > 1900
+    const isBy = this.tone(this.mean(sepAt + 0.5 * ms, sepAt + 4 * ms)) > 1900
     this.scanLine(L0 + (9 + R36.porch + R36.y + R36.sep + R36.porch2) * ms, R36.chroma * ms, 160, isBy ? this.by : this.ry, 255)
     if (!odd) return
     const img = this.image, W = 320

@@ -36,7 +36,7 @@ class SstvCaptureProcessor extends AudioWorkletProcessor {
     if (this.sinceRows >= sampleRate / 4) this.flushRows()
     if (this.count >= sampleRate / 10) {
       this.port.postMessage({ type: 'level', db: 10 * Math.log10(Math.max(1e-10, this.power / this.count)),
-        clipping: this.clips > this.count * 0.01, state: this.rx.state, line: this.rx.lineIndex, mode: this.rx.mode?.id || null })
+        clipping: this.clips > this.count * 0.01, state: this.rx.state, line: this.rx.lineIndex, mode: this.rx.mode?.id || null, snrDb: this.rx.snrDb })
       this.count = 0; this.power = 0; this.clips = 0
     }
     return true

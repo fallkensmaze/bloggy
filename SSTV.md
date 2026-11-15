@@ -45,11 +45,15 @@ para que ningún remuestreo toque los tonos; el WAV descargable va a 48 kHz.
 Un solo módulo puro (`src/utils/sstvModem.js`) que comparten el AudioWorklet,
 la decodificación de archivos, la autoprueba de la página y las pruebas de Node.
 
-1. **Discriminador.** Mezcla con un oscilador de 1700 Hz, FIR complejo paso
+1. **Discriminador.** Paso alto Butterworth de 2.º orden a 400 Hz (el FIR
+   corto solo atenúa unos 16 dB el zumbido de red de 50 Hz, que tras la mezcla
+   cae a 1650 Hz, y un móvil en una habitación recoge zumbido y retumbe), mezcla
+   con un oscilador de 1700 Hz, FIR complejo paso
    bajo (sinc enventanado con Blackman, corte ≈1000 Hz, 1,5 ms: 73 tomas a
    48 kHz, 67 a 44,1 kHz) y frecuencia instantánea
    `arg(z[n]·conj(z[n−1]))·fs/2π + 1700`. El retardo de grupo, `(N−1)/2`
-   muestras, se compensa al guardar en el búfer, de modo que un salto de tono
+   muestras más 2 del paso alto (a 48 kHz; medido con escalones de tono), se
+   compensa al guardar en el búfer, de modo que un salto de tono
    aparece donde el emisor lo puso. El error en régimen estacionario entre 1100
    y 2300 Hz es inferior a 1 Hz (la prueba exige < 15 Hz). Una media móvil
    dejaba cientos de hercios de rizado por la imagen de 3400 Hz.
@@ -61,23 +65,64 @@ la decodificación de archivos, la autoprueba de la página y las pruebas de Nod
    da igual el tamaño de bloque con que se alimente.
 4. **Cabecera.** Bloques de 2 ms (media recortada) clasificados en L
    (1900 ± 200 Hz), B (900–1500 Hz) u otro. Hace falta ≥100 ms de L, un corte
-   de 3 a 12 bloques B, ≥100 ms de L y la entrada en B (bit de inicio), con hasta
-   2 bloques «otro» tolerados en las transiciones. La desintonía es la media del
-   segundo líder menos 1900 Hz (acotada a ±150 Hz) y se resta a partir de ahí.
-   El inicio se afina en el cruce de 1550 Hz. Los bits se leen en ±6 ms del
-   centro; se exige bit de inicio y de parada, paridad par y un VIS conocido.
-5. **Líneas.** La línea 0 empieza 300 ms después del bit de inicio. En cada
-   línea se busca el flanco de subida del sync (cruce de 1350 Hz, desintonía
-   restada, precedido por ≥60 % de un sync en la banda del sync y seguido por
-   ≥60 % de 0,5 ms por encima) en `[esperado + sync − 6 ms, esperado + sync + 10 ms]`.
-   El periodo y el origen de la línea salen de un ajuste por mínimos cuadrados
-   sobre los últimos 16 flancos (con menos de 4, el nominal), y un flanco a más
-   de 1,5 ms de la recta se descarta: el ruido no hace temblar las líneas y un
-   error de reloj del 0,1 % se sigue hasta la última línea. Las posiciones de
+   de 3 a 14 bloques B, ≥100 ms de L y dos bloques B (bit de inicio). Se toleran
+   hasta 4 bloques sueltos seguidos («otro», o una B aislada dentro de un
+   líder), que el ruido cerca del umbral de FM produce; lo que rechaza una
+   cabecera falsa son las comprobaciones del VIS. El inicio se afina en el
+   cruce de 1550 Hz. Los bits se leen en ±10 ms del centro.
+   Por debajo del umbral de FM toda lectura se desplaza hacia el centro del
+   filtro: `f_leída ≈ 1700 + g·(f + desintonía − 1700)` con una ganancia de
+   contraste `g < 1` (a 0 dB, 1100 Hz se lee como ~1330). Por eso los bits se
+   cortan en el punto medio de sus propias lecturas, y `g` y la desintonía
+   salen del líder frente a la media de los bits ya decididos (sin ruido,
+   `g = 1` y es la lectura de siempre). La decisión es blanda entre los VIS
+   conocidos: puntuación de cada código con su paridad, como mucho un bit de
+   distancia a la decisión dura y ese bit dudoso, y el segundo código claramente
+   por detrás; si Robot 36 y Martin M1 (a dos bits) quedan cerca, deciden los
+   sincronismos de las tres primeras líneas de cada modo. Se exigen además bits
+   de inicio y de parada a 1200 ± 250 Hz y bits de datos en 950–1450 Hz (ya
+   corregidos con `g` y la desintonía). La desintonía se acota a ±150 Hz y se
+   resta a partir de ahí; `g` corrige también el contraste de los píxeles. La
+   imagen empieza a recibirse ~1,25 s después del bit de inicio (lo que tarda
+   en llegar la tercera línea de Martin).
+5. **Líneas.** La línea 0 empieza 300 ms después del bit de inicio. Cada
+   muestra recibe una «sincronía» blanda `c = clamp((1350 − f)/150, −1, 1)`
+   (desintonía restada): +1 en el sync de 1200 Hz, −1 en el porche y la imagen.
+   El flanco de subida es donde la media de `c` en la duración de un sync antes
+   de él es máxima (un filtro adaptado: el porche, ambiguo con ruido, no lo
+   sesga; la versión «escalón», antes menos después, se retrasaba 2 ms a 3 dB)
+   y solo vale si supera a la media del mismo tramo después en ≥ 0,6 (2 sin
+   ruido, 0 de media con ruido solo). En la línea 0 el bit de parada previo
+   también es de 1200 Hz, así que ahí se resta además el primer milisegundo
+   tras el flanco. La posición fina es el cruce de 1350 Hz más cercano. Se
+   busca en `[esperado + sync − 6 ms, esperado + sync + 10 ms]` hasta tener
+   recta, y luego a ±1,5 ms de ella. El periodo y el origen de la línea salen
+   de un ajuste por mínimos cuadrados sobre los últimos 16 flancos (con menos
+   de 4, el nominal); con flancos ruidosos la pendiente se ata al periodo
+   nominal como una creencia previa de ±0,05 % en el reloj frente a la
+   dispersión de los flancos (`λ = σ²/σ_b²`, máximo 20 líneas²), de modo que
+   pocos flancos con ruido no tuercen la imagen y con flancos limpios queda el
+   ajuste libre. Un flanco a más de 1,5 ms de la recta se descarta: el ruido no
+   hace temblar las líneas y un error de reloj del 0,1 % se sigue hasta la
+   última línea. Las posiciones de
    los píxeles dentro de la línea se escalan con el periodo medido. Si no hay
    flanco se usa el esperado; más de 12 seguidas → `lost` y fin incompleto.
-6. **Píxeles.** Media recortada del 50 % central de la ventana de cada píxel,
-   `v = (f − desintonía − 1500)/800`. Robot 36 decide R-Y/B-Y por el separador
+6. **Señal/ruido.** Por línea, los momentos de la envolvente tras el FIR
+   (`M2 = E|z|²`, `M4 = E|z|⁴`, media móvil de ~3 líneas): con señal de
+   envolvente constante S y ruido gaussiano complejo N, `S² = 2·M2² − M4` y
+   `N = M2 − S`. Se pasa a SNR en una banda de audio de 3 kHz con ruido blanco
+   (`× 2·Σh²·fs/6000`). Medida: error < 1 dB a 0–10 dB; por encima se queda
+   corta (13–14 dB para 15 reales, 16–18 para 20) y una señal limpia da
+   18–22 dB, porque las transiciones de frecuencia rizan la envolvente. Solo usa
+   muestras de la propia línea: no depende del tamaño de bloque. `snrDb` del
+   receptor (null si no recibe), el mensaje de nivel del worklet y el evento
+   `end` (media de la imagen) la llevan; la página la muestra.
+7. **Píxeles.** Media recortada de una ventana centrada en cada píxel,
+   `v = (1700 + (f − 1700)/g − desintonía − 1500)/800`. La anchura depende de
+   la SNR estimada: el 50 % central (como antes) a ≥ 16 dB, creciendo
+   linealmente hasta 2 píxeles a ≤ 4 dB (`pixelWindow`). Con ruido, el error de
+   cada píxel lo fija cuántas muestras se promedian, así que se cede nitidez
+   solo cuando domina el ruido. Robot 36 decide R-Y/B-Y por el separador
    y emite las dos filas al llegar la línea impar (croma por vecino más
    cercano); Martin emite una fila por línea.
 
@@ -109,13 +154,68 @@ termina incompleta y la siguiente imagen se recibe); ruido puro y tonos sueltos
 sin imagen; paridad errónea y VIS desconocido rechazados; dos imágenes
 seguidas; cabecera cortada y transmisión cortada.
 
+Banco de ruido (SNR en 3 kHz, 48 kHz): ruido blanco a 10, 6, 3 y 0 dB; una
+«habitación» (nivel 0,05, ruido blanco a 10 dB, retumbe paso bajo de ~75 Hz
+con σ 0,1 cuya cola llega a la banda, zumbido de 50 + 100 Hz por encima de la
+señal y saturación suave); y nivel 0,05 a 6 dB cuantificado a 12 bits. Exige
+imagen completa en el modo correcto, cotas de luma, RGB y bloques de 8×8
+fijadas con margen sobre lo medido, y SNR estimada a ±1,5 dB. 0 dB solo se
+imprime (decodifica en aproximadamente la mitad de las realizaciones de
+ruido). También: nitidez sin ruido (barras de 2 px), zumbido y retumbe sin
+imagen no producen nada, y `pixelWindow`.
+
 Con ruido, el error por píxel lo fija el discriminador, no el decodificador:
 la prueba mide el suelo de ruido con una carta gris uniforme y exige que la
 carta de prueba no lo supere más allá del error limpio (+20 %), y que las
 medias de bloques de 8×8, donde el ruido se cancela, coincidan con el original.
 
+## Ruido: medidas antes y después
+
+Error medio absoluto (0–255) de luma / media de R, G y B sobre la carta de
+prueba, semilla 11, 48 kHz. «Antes» es el receptor de la fase 1 (media
+recortada del 50 % central, primer cruce como sincronía, cabecera estricta).
+
+| Caso | Robot 36 antes | Robot 36 después | Martin M1 antes | Martin M1 después |
+| --- | --- | --- | --- | --- |
+| Limpio | 1,14 / 2,79 | 1,31 / 3,11 | 0,39 / 0,45 | 0,46 / 0,53 |
+| Blanco 10 dB | 28,1 / 44,6 | 23,7 / 37,8 | 17,4 / 25,1 | 11,4 / 16,5 |
+| Blanco 6 dB | pierde la sincronía en la línea 23 | 31,8 / 49,9 | 26,0 / 37,3 | 14,1 / 20,2 |
+| Blanco 3 dB | sin imagen | 40,9 / 63,3 | sin imagen | 20,9 / 29,2 |
+| Blanco 0 dB | sin imagen | 53,8 / 81,7 (≈ la mitad de las veces) | sin imagen | 34,9 / 47,7 (≈ la mitad) |
+| Habitación | sin imagen | 49,3 / 75,0 | sin imagen | 32,3 / 42,8 |
+| Nivel 0,05, 6 dB, 12 bits | pierde la sincronía en la línea 23 | 31,8 / 49,9 | 26,0 / 37,3 | 14,1 / 20,2 |
+
+Lo limpio empeora un poco por el paso alto (sigue muy por debajo de las cotas
+de 3 y 2); la nitidez de barras de 2 px pasa de 59 a 57 % (Robot) y de 82 a
+80 % (Martin). La decodificación va ~10 % más lenta (paso alto y ventanas más
+anchas). El error medio favorece suavizar (la carta es casi toda degradados),
+así que la ventana se limitó a 2 píxeles y la prueba de nitidez protege lo
+limpio. El ruido de Robot 36 sigue siendo sobre todo de croma.
+
+Probado y descartado (medido con el mismo banco):
+
+- **Frecuencia del píxel como argumento de la suma de `z[n]·conj(z[n−1])`**
+  (autocorrelación de retardo 1 ponderada por potencia). Tras el FIR el ruido
+  está muy correlado entre muestras (ρ₁ ≈ 0,99), así que su término suma una
+  parte real positiva que arrastra toda lectura hacia 1700 Hz: el contraste
+  cae con la SNR y los bits del VIS se leían mal a 6 dB. Quitar ese sesgo con
+  la potencia de ruido estimada dejaba errores de 7–9 sin ruido. La media
+  recortada con ventana más ancha da lo mismo o mejor, sin sesgo, y sin las
+  sumas prefijas de un anillo complejo.
+- **Ventana de Hann** sobre la ventana del píxel: a igual nitidez, igual error
+  que la ventana rectangular.
+- **FIR más estrecho** (750–850 Hz): baja el ruido como ensanchar la ventana,
+  pero a todas las SNR (pierde nitidez también limpio) y con la sincronía
+  antigua rompía el seguimiento a 6 dB. La prueba fija además 73/67 tomas.
+- **Corrección de contraste por línea con el sync** (ganancia medida en cada
+  pulso de 1200 Hz): sin mejora medible a ≥ 3 dB y algo peor a 0 dB; se usa
+  solo la `g` de la cabecera.
+- Nada mezcla canales ni líneas: las mejoras son solo de estimación.
+
 ## Pendiente
 
 - Añadir `npm run test:sstv` a `.github/workflows/deploy.yml` (lo hace el
   propietario: los agentes no tocan `.github/`).
-- Prueba real con micrófono y altavoz entre dos dispositivos y con una emisora.
+- Prueba real con micrófono y altavoz entre dos dispositivos y con una emisora,
+  y comprobar la SNR estimada con grabaciones reales (el ruido real no es
+  blanco ni gaussiano; con modulación de amplitud, la estimación se queda corta).

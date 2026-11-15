@@ -10,7 +10,7 @@
 // against fixed reference values computed by hand, never by the decoder.
 
 import assert from 'node:assert/strict'
-import { SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
+import { SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, pixelWindow, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
 
 let passed = 0
 const test = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`) }
@@ -314,6 +314,96 @@ test('1 s of silence inserted (timing shifted): ends incomplete, then decodes th
   const first = errors(res.images[0], cards.martin1.data, 320, [0, 100])
   assert.ok(first.luma < 2, `lines before the gap ${first.luma.toFixed(2)}`)
   expectImage(res, 'robot36', { index: 1 })
+})
+
+// Noise bench. SNR is the tone power A²/2 over the noise in a 3 kHz audio
+// band, the way a receiver's audio is judged: white noise of variance σ² has
+// σ²·6000/fs there, so σ² = (A²/2)·(fs/6000)/SNR. The errors are printed for
+// every case, and the bounds below were set on the measured values with some
+// margin. Before the noise work (trimmed mean of the central half of each
+// pixel, first-crossing sync, strict header) the same cases gave, as luma /
+// mean RGB error: Robot 36 at 10 dB 28.1 / 44.6, at 6 dB lost after 23 lines,
+// at 3 and 0 dB and in the room no image; Martin M1 at 10 dB 17.4 / 25.1, at
+// 6 dB 26.0 / 37.3, at 3 and 0 dB and in the room no image. 0 dB is the
+// threshold: it decodes in about half the noise realisations, so it is only
+// printed.
+console.log('Noise bench (SNR in a 3 kHz band, 48 kHz)')
+const sigmaFor = (amplitude, snrDb, sr = 48000) => Math.sqrt(amplitude ** 2 / 2 * (sr / 6000) / 10 ** (snrDb / 10))
+// A phone in a room: level 0.05, white noise at 10 dB, rumble (one-pole low-pass
+// near 75 Hz, σ 0.1, whose 6 dB/octave tail still reaches the SSTV band), mains
+// hum at 50 and 100 Hz (0.08 + 0.04, above the signal) and soft saturation.
+function roomAudio(audio, seed, sr = 48000) {
+  const r = rng(seed), out = new Float32Array(audio.length), s = sigmaFor(0.05, 10, sr), k = 0.01, g = 0.1 * Math.sqrt((2 - k) / k)
+  let lp = 0
+  for (let i = 0; i < audio.length; i++) {
+    lp += k * (g * gauss(r) - lp)
+    const hum = 0.08 * Math.sin(2 * Math.PI * 50 * i / sr) + 0.04 * Math.sin(2 * Math.PI * 100 * i / sr + 1)
+    out[i] = Math.tanh(2.5 * (audio[i] / 12 + lp + hum + s * gauss(r))) / 2.5
+  }
+  return out
+}
+const BENCH = [
+  { name: 'white 10 dB', make: a => addNoise(a, sigmaFor(0.6, 10), 11), robot36: [26, 41, 9], martin1: [13, 19, 3.5], snr: 10 },
+  { name: 'white 6 dB', make: a => addNoise(a, sigmaFor(0.6, 6), 11), robot36: [35, 55, 14.5], martin1: [16, 23, 6], snr: 6 },
+  { name: 'white 3 dB', make: a => addNoise(a, sigmaFor(0.6, 3), 11), robot36: [45, 70, 23], martin1: [24, 33, 11], snr: 3 },
+  { name: 'white 0 dB', make: a => addNoise(a, sigmaFor(0.6, 0), 11) },
+  { name: 'room (hum, rumble, saturation)', make: a => roomAudio(a, 11), robot36: [54, 82, 33], martin1: [36, 47, 26] },
+  { name: 'level 0.05, 6 dB, 12-bit', make: a => { const s = sigmaFor(0.05, 6), r = rng(11); return a.map(v => Math.round((v / 12 + s * gauss(r)) * 2048) / 2048) }, robot36: [35, 55, 14.5], martin1: [16, 23, 6] }
+]
+const meanRgb = e => (e.rgb[0] + e.rgb[1] + e.rgb[2]) / 3
+for (const modeId of ['robot36', 'martin1']) {
+  const clean = encodeSstv(cards[modeId], modeId, { sampleRate: 48000 })
+  for (const c of BENCH) test(`${SSTV_MODES[modeId].name}, ${c.name}${c[modeId] ? `: luma < ${c[modeId][0]}, RGB < ${c[modeId][1]}` : ' (printed only)'}`, () => {
+    const res = receive(c.make(clean), 48000, { chunk: 4096 })
+    const start = res.events.find(e => e.type === 'start'), end = res.events.find(e => e.type === 'end')
+    if (!c[modeId]) {
+      const e = start && start.mode === modeId && res.images[0] ? errors(res.images[0], cards[modeId].data, 320) : null
+      console.log(`      ${e ? `luma ${e.luma.toFixed(2)}, RGB ${meanRgb(e).toFixed(2)}, ${end?.lines} lines, SNR ${end?.snrDb?.toFixed(1)} dB` : 'no image'}`)
+      return
+    }
+    assert.equal(start?.mode, modeId, `${c.name}: events ${res.kinds.join(',')}`)
+    assert.equal(end?.complete, true, `${c.name}: image not complete (events ${res.kinds.join(',')})`)
+    const e = errors(res.images[0], cards[modeId].data, 320), block = blockError(res.images[0], cards[modeId].data, 320, SSTV_MODES[modeId].height)
+    console.log(`      luma ${e.luma.toFixed(2)}, RGB ${meanRgb(e).toFixed(2)} · 8×8 blocks ${block.toFixed(2)} · estimated SNR ${end.snrDb.toFixed(1)} dB`)
+    assert.ok(e.luma < c[modeId][0], `luma ${e.luma.toFixed(2)}`)
+    assert.ok(meanRgb(e) < c[modeId][1], `RGB ${meanRgb(e).toFixed(2)}`)
+    // Most of the noise averages out in 8 × 8 blocks (not all: pixels clip at
+    // 0 and 255); a slipped line or a lost contrast does not.
+    assert.ok(block < c[modeId][2], `8×8 block luma error ${block.toFixed(2)}`)
+    // Estimated SNR within ±1.5 dB of the true one for white noise.
+    if (c.snr !== undefined) assert.ok(Math.abs(end.snrDb - c.snr) < 1.5, `estimated SNR ${end.snrDb.toFixed(1)} dB, true ${c.snr} dB`)
+  })
+}
+test('estimated SNR of a clean signal is high (> 15 dB) and the receiver exposes it only while receiving', () => {
+  for (const modeId of ['robot36', 'martin1']) {
+    const res = receive(encodeSstv(cards[modeId], modeId), 48000)
+    assert.ok(res.events.find(e => e.type === 'end').snrDb > 15, modeId)
+    assert.equal(res.rx.snrDb, null)
+  }
+})
+test('pixel window: central half at ≥ 16 dB, two pixels at ≤ 4 dB, linear between', () => {
+  assert.equal(pixelWindow(30), 0.5); assert.equal(pixelWindow(16), 0.5); assert.equal(pixelWindow(10), 1.25)
+  assert.equal(pixelWindow(4), 2); assert.equal(pixelWindow(-5), 2)
+})
+// Bars 2 px wide (4 px period), white/black: a clean signal must keep its
+// sharpness. Before the noise work the modulation was 59 % (Robot 36 luma) and
+// 82 % (Martin M1); the 400 Hz high-pass costs about 2 points.
+test('clean sharpness: 4 px period bars keep ≥ 52 % (Robot 36) and ≥ 75 % (Martin M1) modulation', () => {
+  for (const [modeId, min] of [['robot36', 52], ['martin1', 75]]) {
+    const H = SSTV_MODES[modeId].height, d = new Uint8ClampedArray(320 * H * 4)
+    const on = x => Math.floor(x / 2) % 2 === 1
+    for (let y = 0; y < H; y++) for (let x = 0; x < 320; x++) { const i = (y * 320 + x) * 4; d[i] = d[i + 1] = d[i + 2] = on(x) ? 235 : 20; d[i + 3] = 255 }
+    const img = receive(encodeSstv({ width: 320, height: H, data: d }, modeId), 48000, { chunk: 4096 }).images[0]
+    let hi = 0, lo = 0, n = 0
+    for (let y = 20; y < H - 20; y++) for (let x = 40; x < 280; x++) { const v = img[(y * 320 + x) * 4 + 1]; if (on(x)) hi += v; else lo += v; n++ }
+    const depth = (hi - lo) / (n / 2) / 215 * 100
+    console.log(`      ${modeId}: ${depth.toFixed(0)} %`)
+    assert.ok(depth >= min, `${modeId} modulation ${depth.toFixed(1)} %`)
+  }
+})
+test('mains hum and rumble far above the signal, without picture, produce no image', () => {
+  const sr = 48000, quiet = new Float32Array(sr * 20)
+  assert.deepEqual(receive(roomAudio(quiet, 5), sr).kinds, [])
 })
 
 console.log('False positives and header checks')

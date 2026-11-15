@@ -134,7 +134,7 @@ export async function decodeSstvFile(file, onProgress) {
     for (const e of events) {
       if (e.type === 'start') { current = { mode: e.mode, name: e.name, width: e.width, height: e.height, offsetHz: e.offsetHz, rgba: rx.image, lines: 0, complete: false, time: rx.n / buffer.sampleRate }; images.push(current) }
       else if (e.type === 'rows' && current) current.lines = e.y1
-      else if (e.type === 'end' && current) { current.complete = e.complete; current = null }
+      else if (e.type === 'end' && current) { current.complete = e.complete; current.snrDb = e.snrDb; current = null }
     }
   }
   const slice = buffer.sampleRate * 2

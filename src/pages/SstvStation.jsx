@@ -5,10 +5,18 @@ import '../styles/sstv.css'
 
 const SETTINGS_KEY = 'sstv_station_settings_v1'
 const MAX_GALLERY = 24
-const IDLE_LEVEL = { db: -100, clipping: false, state: 'idle', line: 0, mode: null }
+const IDLE_LEVEL = { db: -100, clipping: false, state: 'idle', line: 0, mode: null, snrDb: null }
 const MODE_LIST = Object.values(SSTV_MODES)
 const seconds = mode => HEADER_SECONDS + mode.height * mode.lineMs / 1000
 const STATE_LABELS = { idle: 'Esperando cabecera VIS', vis: 'Leyendo cabecera VIS', image: 'Recibiendo imagen' }
+// Signal-to-noise ratio estimated by the receiver (dB in a 3 kHz band). It is
+// within about 1 dB below 10 dB, reads low above (13–14 dB for a true 15 dB)
+// and saturates near 18–22 dB on a clean signal.
+function snrText(db) {
+  if (!Number.isFinite(db)) return '—'
+  const label = db >= 14 ? 'buena' : db >= 8 ? 'aceptable' : db >= 3 ? 'con ruido' : 'muy débil'
+  return `${db >= 18 ? '≥ 18' : db.toFixed(0)} dB · ${label}`
+}
 
 function loadSettings() {
   const base = { deviceId: '', mode: 'robot36', fit: 'crop', text: '' }
@@ -93,7 +101,7 @@ export default function SstvStation() {
   function beginImage({ name, width, height, offsetHz }) {
     const canvas = rxCanvas.current
     if (canvas) { canvas.width = width; canvas.height = height; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height) }
-    currentRef.current = { name, width, height, lines: 0, complete: false, offsetHz, startedAt: Date.now() }
+    currentRef.current = { name, width, height, lines: 0, complete: false, offsetHz, snrDb: null, startedAt: Date.now() }
     setCurrent({ ...currentRef.current })
   }
   function drawRows({ y0, y1, rgba }) {
@@ -102,14 +110,15 @@ export default function SstvStation() {
     canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), cur.width, y1 - y0), 0, y0)
     cur.lines = y1; setCurrent({ ...cur })
   }
-  function finishImage({ complete }, origin) {
+  function finishImage({ complete, snrDb }, origin) {
     const canvas = rxCanvas.current, cur = currentRef.current
     if (!cur) return
-    cur.complete = complete; setCurrent({ ...cur }); currentRef.current = null
+    cur.complete = complete; if (Number.isFinite(snrDb)) cur.snrDb = snrDb
+    setCurrent({ ...cur }); currentRef.current = null
     if (canvas && cur.lines > 0) addToGallery(canvas.toDataURL('image/png'), cur, origin)
   }
   function addToGallery(url, info, origin) {
-    setGallery(list => [{ id: nextId.current++, url, name: info.name, lines: info.lines, height: info.height, complete: info.complete, at: Date.now(), origin }, ...list].slice(0, MAX_GALLERY))
+    setGallery(list => [{ id: nextId.current++, url, name: info.name, lines: info.lines, height: info.height, complete: info.complete, snrDb: info.snrDb, at: Date.now(), origin }, ...list].slice(0, MAX_GALLERY))
   }
 
   async function start() {
@@ -155,7 +164,7 @@ export default function SstvStation() {
         beginImage(img)
         drawRows({ y0: 0, y1: img.height, rgba: img.rgba })
         currentRef.current.lines = img.lines
-        finishImage({ complete: img.complete }, `${file.name} · ${img.time.toFixed(1)} s`)
+        finishImage({ complete: img.complete, snrDb: img.snrDb }, `${file.name} · ${img.time.toFixed(1)} s`)
       }
       const n = result.images.length
       setNotice(`${file.name}: ${result.duration.toFixed(1)} s a ${result.sampleRate} Hz${result.channels > 1 ? ' (canal izquierdo)' : ''} · ${n ? `${n} imagen${n === 1 ? '' : 'es'} (${result.images.map(i => `${i.name}${i.complete ? '' : ', incompleta'}`).join('; ')})` : 'ninguna cabecera SSTV reconocida'}.`)
@@ -174,11 +183,12 @@ export default function SstvStation() {
         const audio = encodeSstv(card, mode.id, { sampleRate: rate })
         const rx = new SstvReceiver(rate)
         let info = null, done = false
-        const take = events => { for (const e of events) { if (e.type === 'start') info = e; if (e.type === 'end') done = e.complete } }
+        let snrDb = null
+        const take = events => { for (const e of events) { if (e.type === 'start') info = e; if (e.type === 'end') { done = e.complete; snrDb = e.snrDb } } }
         for (let i = 0; i < audio.length; i += 4096) take(rx.push(audio.subarray(i, i + 4096)))
         take(rx.finish())
         if (!info || !done) { setError('La autoprueba no ha recuperado la imagen.'); return }
-        beginImage(info); drawRows({ y0: 0, y1: info.height, rgba: rx.image }); finishImage({ complete: true }, 'autoprueba')
+        beginImage(info); drawRows({ y0: 0, y1: info.height, rgba: rx.image }); finishImage({ complete: true, snrDb }, 'autoprueba')
         setNotice(`Autoprueba correcta: ${(audio.length / rate).toFixed(1)} s de ${mode.name} a ${rate} Hz decodificados en ${((performance.now() - t) / 1000).toFixed(1)} s, error medio de luminancia ${lumaError(rx.image, card.data).toFixed(1)} de 255.`)
       } catch (e) { setError(e.message) } finally { if (mounted.current) setTesting(false) }
     }, 30)
@@ -224,6 +234,7 @@ export default function SstvStation() {
   const locked = active || starting
   const rxMode = level.mode ? SSTV_MODES[level.mode] : null
   const state = !active ? (starting ? 'Esperando permiso del micrófono…' : 'Detenido') : STATE_LABELS[level.state] || 'Escuchando'
+  const liveSnr = current && !current.complete && currentRef.current && active ? level.snrDb : current?.snrDb
 
   return <div className="sstv-page">
     <header><p className="sstv-eyebrow">Radioafición · SSTV · Robot 36 y Martin M1</p><h1>Estación SSTV</h1>
@@ -258,10 +269,22 @@ export default function SstvStation() {
           <div><dt>Línea</dt><dd>{current ? `${current.lines} / ${current.height}` : active && level.state === 'image' && rxMode ? `${level.line} / ${rxMode.height}` : '—'}</dd></div>
           <div><dt>Desintonía</dt><dd>{current && Number.isFinite(current.offsetHz) ? `${current.offsetHz > 0 ? '+' : ''}${current.offsetHz.toFixed(0)} Hz` : '—'}</dd></div>
           <div><dt>Estado</dt><dd>{current ? current.complete ? 'Completa' : currentRef.current ? 'En curso' : 'Incompleta' : '—'}</dd></div>
+          <div><dt>Señal/ruido</dt><dd title="Relación señal/ruido estimada por el receptor en una banda de 3 kHz">{snrText(liveSnr)}</dd></div>
         </dl>
       </div>
       <p className="sstv-hint">Modos reconocidos por su cabecera VIS: Robot 36 Color (36 s) y Martin M1 (1 min 55 s). Con un cable, ajusta el volumen del receptor para que el medidor quede
-        entre −30 y −10 dBFS sin saturar. La desintonía de hasta ±150 Hz se mide en la cabecera y se corrige; la inclinación por error de reloj se corrige siguiendo los pulsos de sincronía.</p>
+        entre −30 y −10 dBFS sin saturar. La desintonía de hasta ±150 Hz se mide en la cabecera y se corrige; la inclinación por error de reloj se corrige siguiendo los pulsos de sincronía.
+        Con señal débil el receptor promedia cada píxel con sus vecinos: la imagen sale menos nítida pero con menos ruido de color.</p>
+      <details className="sstv-tips"><summary>Consejos para recibir de móvil a móvil por el aire</summary>
+        <ul>
+          <li>Volumen del móvil que emite al 70-80 %: más alto distorsiona el altavoz.</li>
+          <li>Altavoz y micrófono a 20-30 cm, de frente.</li>
+          <li>Habitación en silencio: voces, ventiladores y la tele se cuelan como ruido de color.</li>
+          <li>Sin funda ni dedos tapando el altavoz o el micrófono.</li>
+          <li>Desactiva en el móvil que emite las mejoras de audio (ecualizador, «sonido envolvente», Dolby y similares).</li>
+          <li>Mira «Señal/ruido»: desde unos 14 dB la imagen sale bastante limpia; por debajo de 8 dB, acerca los móviles o reduce el ruido.</li>
+        </ul>
+      </details>
     </section>
 
     <section className="sstv-panel"><div className="sstv-head"><h2>Recibidas</h2>
@@ -270,7 +293,7 @@ export default function SstvStation() {
         : <div className="sstv-gallery">{gallery.map(g => <figure key={g.id}>
           <img src={g.url} alt={`${g.name} recibida`} />
           <figcaption><strong>{g.name}</strong>{!g.complete && <span className="sstv-badge">incompleta {g.lines}/{g.height}</span>}
-            <small>{new Date(g.at).toLocaleTimeString('es-ES')} · {g.origin}</small>
+            <small>{new Date(g.at).toLocaleTimeString('es-ES')} · {g.origin}{Number.isFinite(g.snrDb) ? ` · S/R ${snrText(g.snrDb)}` : ''}</small>
             <button type="button" onClick={() => downloadUrl(stampName('sstv', 'png'), g.url)}><i className="bi bi-download" /> PNG</button></figcaption>
         </figure>)}</div>}
     </section>
