@@ -11,6 +11,7 @@
     "audit:public": "node scripts/audit-public-build.mjs",
     "test:anon": "node scripts/test-dicom-anonymizer.mjs",
     "test:morse": "node scripts/test-morse.mjs",
+    "test:morse-runner": "node scripts/test-morse-runner.mjs",
     "test:vim": "node scripts/test-vim-quest.mjs",
     "test:nema": "node scripts/test-nema-uniformity.mjs",
     "test:radio": "node scripts/test-radio.mjs",

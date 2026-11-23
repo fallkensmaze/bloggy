@@ -23,6 +23,7 @@ export const NAV_LINKS = [
   { href: '/acr-qc', icon: 'bi-magnet', label: 'ACR MRI QC', section: 'Resonancia magnética' },
   { href: '/q-codes', icon: 'bi-broadcast', label: 'Códigos Q', section: 'Radioafición' },
   { href: '/morse', icon: 'bi-soundwave', label: 'Código Morse', section: 'Radioafición' },
+  { href: '/morse-runner', icon: 'bi-trophy', label: 'Morse Runner', section: 'Radioafición' },
   { href: '/fdtd-simulator', icon: 'bi-wifi', label: 'Simulador FDTD', section: 'Radioafición' },
   { href: '/red-emergencia', icon: 'bi-diagram-3', label: 'Red de emergencia', section: 'Radioafición' },
   { href: '/estacion-radio', icon: 'bi-mic', label: 'Estación de audio VOX', section: 'Radioafición' },
