@@ -43,7 +43,7 @@ function Lookup() {
           </div>
           {r.segment && (
             <p><strong>{r.segment.use}</strong> · {r.segment.modes} · ancho máx. {r.segment.bw / 1000} kHz
-              {' '}(<Freq hz={r.segment.from} />–<Freq hz={r.segment.to} />)</p>
+              {' '}(<Freq hz={r.segment.shownFrom ?? r.segment.from} />–<Freq hz={r.segment.shownTo ?? r.segment.to} />)</p>
           )}
           {r.points.length > 0 && <p>Uso: {r.points.map((p) => p.label).join(' · ')}</p>}
           {r.simplex && <p>Canal símplex: <span className={`bp-st ${STATUS[r.simplex.status].cls}`}>{STATUS[r.simplex.status].label}</span> {r.simplex.note}</p>}
@@ -107,7 +107,7 @@ function PlanView({ bandId }) {
           <tbody>
             {rows.map((s) => (
               <tr key={s.from}>
-                <td className="bp-nowrap"><i className={`bp-dot bp-k--${s.kind}`} /><Freq hz={s.from} />–<Freq hz={s.to} /></td>
+                <td className="bp-nowrap"><i className={`bp-dot bp-k--${s.kind}`} /><Freq hz={s.shownFrom ?? s.from} />–<Freq hz={s.shownTo ?? s.to} /></td>
                 <td className="bp-nowrap">{s.bw >= 1000 ? `${s.bw / 1000} kHz` : `${s.bw} Hz`}</td>
                 <td>{s.modes}</td>
                 <td>
@@ -120,6 +120,7 @@ function PlanView({ bandId }) {
                           <Freq hz={p.hz} />{p.to != null && <>–<Freq hz={p.to} /></>} {p.label}
                           {p.dial && <span className="bp-tag">dial USB</span>}
                           {p.custom && <span className="bp-tag bp-tag--custom">uso habitual</span>}
+                          {p.iaru && <span className="bp-tag">solo IARU</span>}
                         </li>
                       ))}
                     </ul>
@@ -169,8 +170,8 @@ function RepeaterView({ bandId }) {
               <thead><tr><th>Canal</th><th>Salida (RX)</th><th>Entrada (TX)</th></tr></thead>
               <tbody>
                 {g.rows.map((r) => (
-                  <tr key={r.out}>
-                    <td>{r.name}</td><td><Freq hz={r.out} decimals={4} /></td><td><Freq hz={r.in} decimals={4} /></td>
+                  <tr key={r.out} className={r.offGrid ? 'bp-offgrid-row' : ''}>
+                    <td>{r.name}{r.offGrid && <span className="bp-tag">intermedio</span>}</td><td><Freq hz={r.out} decimals={4} /></td><td><Freq hz={r.in} decimals={4} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -191,7 +192,7 @@ export default function BandPlan() {
     <div className="bp-page">
       <header>
         <h1>Plan de bandas 2 m y 70 cm</h1>
-        <p className="bp-muted">IARU Región 1 / URE. Llamadas FM y voz digital, SOTA, APRS, FT8, canales símplex y repetidores.</p>
+        <p className="bp-muted">Según la URE (IARU Región 1). Llamadas FM y voz digital, SOTA, APRS, FT8, canales símplex y repetidores.</p>
       </header>
 
       <Lookup />
@@ -222,7 +223,7 @@ export default function BandPlan() {
           <li>FT8, MSK144, JS8Call, Q65 y WSPR se indican como frecuencia de <em>dial</em> en USB: la señal queda unos cientos de hercios o kilohercios por encima.</li>
           <li>SOTA no tiene canal oficial en 2 m ni en 70 cm. El handbook IARU R1 pide expresamente no usar las frecuencias de llamada para actividades como SOTA: se llama y se opera la activación en un símplex libre.</li>
           <li>Los segmentos 430–432 y 438–440 MHz dependen del plan nacional; las subdivisiones mostradas son las de la URE (repetidores españoles de 70 cm con desplazamiento de −7,6 MHz).</li>
-          <li>Fuentes: página «Bandas atribuidas» de la URE y VHF Managers Handbook IARU R1 V10.03 (febrero de 2026). Donde difieren, se indica en la tabla.</li>
+          <li>Referencia: página «Bandas atribuidas» de la URE; cuando difiere del VHF Managers Handbook IARU R1 V10.03 (febrero de 2026), manda la URE y la diferencia se indica en la tabla. «solo IARU» marca lo que la URE no lista.</li>
           <li>Las marcas «uso habitual» son costumbre de software o de la comunidad, no asignaciones del plan.</li>
           <li>Consulta de estudio. Ante cualquier discrepancia prevalece el plan vigente de la IARU R1 / URE y la normativa (CNAF).</li>
         </ul>

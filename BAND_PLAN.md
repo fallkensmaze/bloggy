@@ -43,3 +43,16 @@ Q65/JT65, WSPR en 70 cm) no aparecen en ninguna de las dos fuentes y se marcan c
   como SOTA. Se ha quitado «438,050 SOTA-U», que no aparece en ninguna fuente.
 - **Atribución en España**: 2 m a título primario, 600 W; 70 cm a título primario compartido con
   radiolocalización e ICM, 300 W; 433,050–434,790 es banda ICM.
+
+## Criterio: manda la URE
+
+Si la página de la URE y el handbook IARU difieren, la app sigue a la URE y deja la diferencia en la
+nota del segmento. Los usos que solo figuran en la IARU llevan la etiqueta «solo IARU»; las
+frecuencias de software, «uso habitual». Por la URE:
+
+- 2 m arranca con 144,000–144,110 CW/EME, a 500 Hz y con satélites en 144,0025–144,025. Siguen
+  144,110–144,150, 144,150–144,180, 144,180–144,360 y 144,360–144,399.
+- Las entradas y salidas de repetidor 433/434 van en canales de 25 kHz. Los canales intermedios
+  RU369, RU371… se muestran atenuados.
+- La llamada de voz digital 145,375 no aparece en la página de la URE. Se conserva porque está en el
+  plan IARU y la URE no la contradice.

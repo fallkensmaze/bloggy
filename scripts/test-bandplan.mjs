@@ -134,6 +134,19 @@ t('repeater pairs', () => {
   assert.equal(dg[0].in, MHz(430.600)); assert.equal(dg.at(-1).in, MHz(430.925))
 })
 
+t('URE prevails: 2 m low segments and 25 kHz repeater channels', () => {
+  // Página «Bandas atribuidas» de la URE: 144,000–144,110 CW/EME (satélites 144,0025–144,025).
+  assert.equal(segmentAt(MHz(144.010)).kind, 'cw')
+  assert.equal(segmentAt(MHz(144.010)).to, MHz(144.110))
+  assert.equal(segmentAt(MHz(144.170)).from, MHz(144.150))
+  assert.equal(segmentAt(MHz(144.300)).from, MHz(144.180))
+  assert.equal(segmentAt(MHz(144.370)).from, MHz(144.360))
+  // URE: entradas/salidas 433/434 en canales de 25 kHz; RU369 es intermedio.
+  const ru = repeaterChannels('uhf').filter((r) => r.group === 'ru16')
+  assert.equal(ru.find((r) => r.name === 'RU369').offGrid, true)
+  assert.equal(ru.find((r) => r.name === 'RU370').offGrid, false)
+})
+
 t('lookup warnings', () => {
   // URE: sin FM en 144,000–144,500 y 432,000–432,500, pero sí en 432,600 (entradas de repetidor).
   assert.ok(lookup('432.2').warnings.some((w) => w.includes('432,000–432,500')))
