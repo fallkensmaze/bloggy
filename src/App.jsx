@@ -18,6 +18,7 @@ import PetNemaFractionation from './pages/PetNemaFractionation'
 import PetNemaAnalysis from './pages/PetNemaAnalysis'
 import RtAnonymizer from './pages/RtAnonymizer'
 import QCodes from './pages/QCodes'
+import BandPlan from './pages/BandPlan'
 import MorseTrainer from './pages/MorseTrainer'
 import RadioExam from './pages/RadioExam'
 import FdtdSimulator from './pages/FdtdSimulator'
@@ -71,6 +72,7 @@ function App() {
         <Route path="pet-nema-analisis" element={<PetNemaAnalysis />} />
         <Route path="rt-anonymizer" element={<RtAnonymizer />} />
         <Route path="q-codes" element={<QCodes />} />
+        <Route path="plan-bandas" element={<BandPlan />} />
         <Route path="morse" element={<MorseTrainer />} />
         <Route path="morse-runner" element={<Suspense fallback={<p role="status">Cargando Morse Runner…</p>}><MorseRunner /></Suspense>} />
         <Route path="radioaficionado" element={<RadioExam />} />

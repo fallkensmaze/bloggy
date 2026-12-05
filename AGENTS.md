@@ -19,6 +19,7 @@ npm run test:emergency-radio # Per-receiver audio, hidden terminals, routing and
 npm run test:radio-audio # Streaming microphone modem, direct stations and end-to-end ACKs
 npm run test:aprs      # AFSK 1200 demodulator, AX.25 frames, APRS payload parsing and the signed sender
 npm run test:sstv      # SSTV Robot 36/Martin M1 encoder and streaming decoder (header, timing, colours, impairments)
+npm run test:bandplan  # 2 m / 70 cm band plan: 12.5 kHz channels, contiguous segments, repeater pairs
 npm run test:paste     # Secure Paste crypto (the document id must not decrypt anything)
 npm run test:pet       # PET DICOM calibration and NEMA NU 2 background ROI placement
 npm run test:cor       # SPECT COR centroids, NEMA upper bounds, 3D geometry and ROC
@@ -41,7 +42,7 @@ npm run deploy         # Build, audit and deploy dist/ to GitHub Pages
 Use Node 24 (README and CI). No test framework is configured: every suite is a standalone
 Node script, so a single one runs as `node scripts/test-<name>.mjs` (some `test:*` scripts chain
 several files; see `package.json`). CI (`.github/workflows/deploy.yml`) lists the suites it runs
-explicitly, so a new suite must also be added there (`test:sstv` is not yet: the owner adds it to `deploy.yml`, agents do not touch `.github/`). Use `npm run build:web` as the minimum
+explicitly, so a new suite must also be added there (`test:sstv` and `test:bandplan` are not yet: the owner adds it to `deploy.yml`, agents do not touch `.github/`). Use `npm run build:web` as the minimum
 integration check when `wasm-pack` is unavailable. For calculation modules, add or run focused Node assertions against the pure utility functions.
 
 Some modules do have real suites. The Morse trainer has `scripts/test-morse.mjs`
@@ -147,6 +148,7 @@ Routes inside `<Layout />` use the shared sidebar and mobile topbar:
 - `/informe-tanques` - Lu-177 liquid-waste tank report
 - `/rt-anonymizer` - in-browser anonymizer for complete radiotherapy DICOM studies
 - `/q-codes` - amateur radio Q-code study quiz
+- `/plan-bandas` - 2 m / 70 cm band plan (IARU R1 / URE): calling frequencies, SOTA, digital modes, simplex and repeater channels, frequency/channel lookup
 - `/morse` - Morse code (CW) trainer
 - `/vim-quest` - progressive Vim editing game with 34 missions and free practice
 - `/fdtd-simulator` - 3D FDTD antenna simulator powered by Rust/WebAssembly
@@ -221,6 +223,7 @@ Firestore collections:
 - `src/pages/MccAnalyzer.jsx`, `src/utils/mcc*.js` — PTW MCC PDD and orthogonal profiles. Read `MCC_ANALYZER.md`; run `npm run test:mcc`. Keep electron ionization-to-dose conversion pointwise using TRS-398 Rev.1 Table 22, never apply it to already-converted dose, never extrapolate the table, and keep Sclin distinct from the uniform msr equivalent field in TRS-483. Unknown metadata must not inherit from another scan.
 
 - `src/pages/GammaCameraQC.jsx`, `src/components/GammaImage.jsx`, `src/utils/gamma*.js` — planar line-source resolution, sensitivity and the private monthly report. Read `GAMMA_CAMERA_QC.md`. Never start monthly analysis until every DICOM is readable and the acquisition month and camera identity match; do not substitute export dates or silently split a batch. Keep per-file declarations and per-frame count duration/background. Missing activity, limits, acquisition checks or tomography review cannot yield conformity. The report uses the existing owner login and memory-only data; no private Firestore collection or browser persistence is added. The ChatGPT helper is manual image/prompt preparation, not an API call. Run `test:gamma`, `test:nema`, `test:cor` after changing the batch adapters.
+- `src/pages/BandPlan.jsx` and `src/utils/bandPlan.js` — 2 m / 70 cm band plan. Read `BAND_PLAN.md`; run `test:bandplan` and `build:web`. Frequencies are integer hertz (never decimal MHz comparisons). Segments must stay contiguous from band edge to band edge. Mark community or software conventions (`custom`, `official: false`) apart from plan assignments, and do not add a frequency that could not be checked against the IARU R1 handbook or URE.
 - `src/utils/navigation.js` — common categorized catalog for desktop and mobile; private report and radio exam links require the existing admin session.
 
 - `src/pages/VimQuest.jsx`, `src/utils/vimQuest.js`, `src/utils/vimQuestEditor.js` — browser-local Vim game. Read `VIM_QUEST.md`; run `test:vim` and `build:web`. Keep actual Vim semantics, isolated mission histories/registers, exact goals, and progress-only persistence. Inserted text must not satisfy command requirements. The jsdom suite does not validate browser layout or native mobile keyboards.

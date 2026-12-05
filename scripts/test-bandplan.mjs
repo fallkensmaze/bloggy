@@ -1,0 +1,134 @@
+// Assertions for src/utils/bandPlan.js (2 m / 70 cm band plan, IARU R1 / URE).
+//
+// A band-plan table fails silently: a wrong boundary or a channel number off by
+// one still renders, and the operator calls on the wrong frequency. These checks
+// pin the 12.5 kHz channel arithmetic by hand-written values, the contiguity of
+// the segments (no gap and no overlap from band edge to band edge), and that
+// every quick-reference frequency falls in the segment it claims.
+
+import assert from 'node:assert/strict'
+import {
+  MHz, BANDS, SEGMENTS, QUICK, channelName, parseChannel, parseFrequency,
+  simplexChannels, repeaterChannels, segmentAt, lookup, formatMHz,
+} from '../src/utils/bandPlan.js'
+
+let n = 0
+const t = (name, fn) => { fn(); n++; console.log('ok', name) }
+
+t('channel names (12.5 kHz)', () => {
+  assert.equal(channelName(MHz(145.500)), 'V40')
+  assert.equal(channelName(MHz(145.375)), 'V30')
+  assert.equal(channelName(MHz(145.2125)), 'V17')
+  assert.equal(channelName(MHz(145.5625)), 'V45')
+  assert.equal(channelName(MHz(433.500)), 'U280')
+  assert.equal(channelName(MHz(433.450)), 'U276')
+  assert.equal(channelName(MHz(433.400)), 'U272')
+  assert.equal(channelName(MHz(434.600)), 'U368')
+  assert.equal(channelName(MHz(145.506)), null)
+})
+
+t('channel parsing', () => {
+  assert.equal(parseChannel('v40').hz, MHz(145.5))
+  assert.equal(parseChannel('U280').hz, MHz(433.5))
+  const rv = parseChannel('RV48')
+  assert.equal(rv.hz, MHz(145.6)); assert.equal(rv.repeater, true)
+  assert.equal(parseChannel('X12'), null)
+})
+
+t('frequency parsing', () => {
+  assert.equal(parseFrequency('145,500'), MHz(145.5))
+  assert.equal(parseFrequency('433.45 MHz'), MHz(433.45))
+  assert.equal(parseFrequency('145500'), MHz(145.5))
+  assert.equal(parseFrequency('abc'), null)
+  assert.equal(formatMHz(MHz(144.4905)), '144,4905')
+  assert.equal(formatMHz(MHz(145.2375)), '145,2375')
+})
+
+t('segments are contiguous and inside the band', () => {
+  for (const id of ['vhf', 'uhf']) {
+    const segs = SEGMENTS[id]
+    for (const s of segs) {
+      assert.ok(s.from < s.to, `${id} ${s.from}`)
+      assert.ok(s.from >= BANDS[id].start && s.to <= BANDS[id].end)
+    }
+    for (let i = 1; i < segs.length; i++) {
+      assert.ok(segs[i].from >= segs[i - 1].to, `${id} overlap at ${segs[i].from}`)
+    }
+    assert.equal(segs[0].from, BANDS[id].start)
+    assert.equal(segs.at(-1).to, BANDS[id].end)
+  }
+})
+
+t('key frequencies land in the right segment', () => {
+  assert.equal(segmentAt(MHz(145.500)).kind, 'simplex')
+  assert.equal(segmentAt(MHz(145.375)).kind, 'simplex')
+  assert.equal(segmentAt(MHz(144.800)).kind, 'digital')
+  assert.equal(segmentAt(MHz(144.300)).kind, 'ssb')
+  assert.equal(segmentAt(MHz(144.174)).kind, 'ssb')
+  assert.equal(segmentAt(MHz(144.450)).kind, 'beacon')
+  assert.equal(segmentAt(MHz(145.600)).kind, 'rptout')
+  assert.equal(segmentAt(MHz(145.000)).kind, 'rptin')
+  assert.equal(segmentAt(MHz(144.975)).kind, 'rptin')
+  assert.equal(segmentAt(MHz(145.800)).kind, 'sat')
+  assert.equal(segmentAt(MHz(433.500)).kind, 'simplex')
+  assert.equal(segmentAt(MHz(433.450)).kind, 'simplex')
+  assert.equal(segmentAt(MHz(433.000)).kind, 'rptin')
+  assert.equal(segmentAt(MHz(434.600)).kind, 'rptout')
+  assert.equal(segmentAt(MHz(432.200)).kind, 'ssb')
+  assert.equal(segmentAt(MHz(432.450)).kind, 'beacon')
+})
+
+t('every point lies inside its own segment', () => {
+  for (const id of ['vhf', 'uhf']) for (const s of SEGMENTS[id]) for (const p of s.points) {
+    // Rangos del plan que cruzan un límite (144,110–144,160, 144,975 DV) se toleran por su inicio o fin.
+    const inside = (hz) => hz >= s.from && hz <= s.to
+    assert.ok(inside(p.hz) || (p.to != null && inside(p.to)), `${p.label} ${formatMHz(p.hz)} outside ${formatMHz(s.from)}`)
+  }
+})
+
+t('quick reference: FM/DV calling are simplex channels', () => {
+  for (const id of ['vhf', 'uhf']) for (const q of QUICK[id]) {
+    assert.ok(segmentAt(q.hz), q.label)
+    if (q.tag === 'FM' || q.tag === 'DV') {
+      const ch = simplexChannels(id).find((c) => c.hz === q.hz)
+      assert.equal(ch?.status, 'call', q.label)
+    }
+  }
+})
+
+t('simplex lists', () => {
+  const v = simplexChannels('vhf')
+  assert.equal(v[0].name, 'V17'); assert.equal(v.at(-1).name, 'V45'); assert.equal(v.length, 29)
+  for (const g of [145.2375, 145.2875, 145.3375, 145.300]) assert.equal(v.find((c) => c.hz === MHz(g)).status, 'avoid')
+  const u = simplexChannels('uhf')
+  assert.equal(u[0].name, 'U272'); assert.equal(u.at(-1).name, 'U286'); assert.equal(u.length, 15)
+  for (const c of [...v, ...u]) assert.equal(segmentAt(c.hz).kind, 'simplex', c.name)
+})
+
+t('repeater pairs', () => {
+  const v = repeaterChannels('vhf')
+  const rv48 = v.find((r) => r.name === 'RV48')
+  assert.equal(rv48.out, MHz(145.6)); assert.equal(rv48.in, MHz(145.0))
+  assert.equal(v.at(-1).name, 'RV63'); assert.equal(v.at(-1).in, MHz(145.1875))
+  assert.equal(v[0].in, MHz(144.975)); assert.equal(v[0].dv, true)
+  const u = repeaterChannels('uhf')
+  assert.equal(u[0].name, 'RU368'); assert.equal(u[0].in, MHz(433.0))
+  assert.equal(u.at(-1).name, 'RU398'); assert.equal(u.at(-1).in, MHz(433.375))
+  for (const r of [...v, ...u]) {
+    // Las salidas DV 145,575/145,5875 están dentro del segmento símplex IARU.
+    assert.equal(segmentAt(r.out).kind, r.dv ? 'simplex' : 'rptout', r.name)
+    assert.equal(segmentAt(r.in).kind, 'rptin', r.name)
+  }
+})
+
+t('lookup warnings', () => {
+  assert.ok(lookup('432.6').warnings.some((w) => w.includes('432 y 433')))
+  assert.ok(lookup('145.650').warnings.some((w) => w.includes('símplex')))
+  assert.ok(lookup('145.575').warnings.some((w) => w.includes('símplex')))
+  assert.equal(lookup('RV56').warnings.some((w) => w.includes('símplex')), false)
+  assert.ok(lookup('144.45').warnings.some((w) => w.includes('balizas')))
+  assert.ok(lookup('150').error)
+  assert.equal(lookup('V40').simplex.status, 'call')
+})
+
+console.log(`\n${n} band-plan checks passed`)
