@@ -146,6 +146,8 @@ t('IARU V10.03 segments with Spanish national use', () => {
   // Repetidores IARU 433/434 cada 12,5 kHz: RU368–RU399.
   const ru = repeaterChannels('uhf').filter((r) => r.group === 'ru16')
   assert.equal(ru.length, 32); assert.equal(ru.at(-1).name, 'RU399'); assert.equal(ru.at(-1).in, MHz(433.3875))
+  // Anchos de la URE en los bloques FM/DV canalizados de 70 cm.
+  for (const f of [433.000, 433.450, 434.700]) assert.equal(segmentAt(MHz(f)).bw, 12000, String(f))
   // Usos nacionales URE marcados como tales.
   const pts = SEGMENTS.vhf.flatMap((sg) => sg.points)
   assert.equal(pts.find((p) => p.hz === MHz(145.300)).ure, true)

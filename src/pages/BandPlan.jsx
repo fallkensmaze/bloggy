@@ -108,7 +108,7 @@ function PlanView({ bandId }) {
             {rows.map((s) => (
               <tr key={s.from}>
                 <td className="bp-nowrap"><i className={`bp-dot bp-k--${s.kind}`} /><Freq hz={s.shownFrom ?? s.from} />–<Freq hz={s.shownTo ?? s.to} /></td>
-                <td className="bp-nowrap">{s.bw == null ? 'Sin límite' : s.bw >= 1000 ? `${s.bw / 1000} kHz` : `${s.bw} Hz`}</td>
+                <td className="bp-nowrap">{s.bw == null ? 'Sin límite' : s.bw >= 1000 ? `${s.bw / 1000} kHz` : `${s.bw} Hz`}{s.bwNote && <div className="bp-bwnote">{s.bwNote}</div>}</td>
                 <td>{s.modes}</td>
                 <td>
                   <strong>{s.use}</strong>

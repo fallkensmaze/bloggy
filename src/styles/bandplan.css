@@ -96,3 +96,4 @@ span.bp-st--offgrid { color: var(--text-muted); }
 .bp-h3 { font-size: 14px; margin: 8px 0 4px; color: var(--text-secondary); }
 .bp-rpt-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
 .bp-tag--ure { color: var(--accent-blue); }
+.bp-bwnote { font-size: 11px; color: var(--text-muted); white-space: normal; max-width: 110px; }

@@ -79,7 +79,11 @@ export function parseChannel(text) {
 // que la URE, como sección española de la IARU, aplica. La página «Bandas
 // atribuidas» de la URE (contenido de 2018) se usa para lo nacional: atribución,
 // potencias, prohibición de FM y subdivisión española de 430–432 y 438–440 MHz.
-//   bw: anchura máxima (−6 dB) en Hz; null = sin límite en el plan.
+//   bw: anchura máxima (−6 dB) en Hz; null = sin límite en el plan. En 70 cm
+//     el handbook no fija límite en la mayoría de filas y la URE sí: rige la URE
+//     (norma nacional) y bwNote lo indica.
+//   Los topes de fila mostrados llegan al último canal citado (431,9875, 432,9875);
+//     el handbook rotula esos bordes como 431,975 y 432,975.
 //   shownFrom/shownTo: límites tal como se publican cuando los internos se ajustan
 //     para que los segmentos sean contiguos (la búsqueda usa from/to).
 //   dial: frecuencia de dial en USB (modos digitales).
@@ -99,12 +103,13 @@ export const SEGMENTS = {
     },
     {
       from: MHz(144.025), to: MHz(144.100), bw: 500, modes: 'CW',
-      use: 'Telegrafía (exclusiva hasta 144,110)', kind: 'cw',
+      use: 'Telegrafía exclusiva', kind: 'cw',
       points: [P(144.050, 'Centro de actividad CW'), P(144.100, 'Meteor scatter CW (random)')],
     },
     {
       from: MHz(144.100), to: MHz(144.150), bw: 500, modes: 'CW, MGM',
       use: 'Telegrafía y MGM', kind: 'cw',
+      note: '144,100–144,110 sigue siendo solo CW (nota a del handbook: telegrafía exclusiva 144,000–144,110); MGM a partir de 144,110.',
       points: [
         R(144.110, 144.160, 'EME en CW y MGM'),
         P(144.116, 'Q65 EME', { dial: true, custom: true }),
@@ -196,7 +201,7 @@ export const SEGMENTS = {
   ],
   uhf: [
     {
-      from: MHz(430.000), to: MHz(432.000), shownTo: MHz(431.975), bw: null, modes: 'Todos los modos',
+      from: MHz(430.000), to: MHz(432.000), shownTo: MHz(431.9875), bw: 20000, bwNote: 'URE (IARU: sin límite)',  modes: 'Todos los modos',
       use: 'Plan subregional / nacional (España: URE)', kind: 'national',
       points: [
         R(430.400, 430.575, 'Enlaces de comunicaciones digitales'),
@@ -231,7 +236,7 @@ export const SEGMENTS = {
       use: 'MGM experimental', kind: 'beacon', points: [],
     },
     {
-      from: MHz(432.500), to: MHz(432.994), shownTo: MHz(432.975), bw: null, modes: 'Todos los modos',
+      from: MHz(432.500), to: MHz(432.994), shownTo: MHz(432.9875), bw: 12000, bwNote: 'URE (IARU: sin límite)',  modes: 'Todos los modos',
       use: 'Todos los modos', kind: 'all',
       points: [
         P(432.500, 'Nueva frecuencia APRS'),
@@ -241,18 +246,18 @@ export const SEGMENTS = {
       ],
     },
     {
-      from: MHz(432.994), to: MHz(433.394), shownFrom: MHz(433.000), shownTo: MHz(433.3875), bw: null, modes: 'FM, voz digital',
+      from: MHz(432.994), to: MHz(433.394), shownFrom: MHz(433.000), shownTo: MHz(433.3875), bw: 12000, bwNote: 'URE (IARU: sin límite)',  modes: 'FM, voz digital',
       use: 'Entradas de repetidores (12,5 kHz, salida = entrada + 1,6 MHz)', kind: 'rptin',
       note: 'La página de la URE (2018) aún indica canales de 25 kHz.',
       points: [R(433.000, 433.3875, 'Entradas RU368–RU399')],
     },
     {
-      from: MHz(433.394), to: MHz(433.5875), shownFrom: MHz(433.400), shownTo: MHz(433.575), bw: null, modes: 'FM, voz digital',
+      from: MHz(433.394), to: MHz(433.5875), shownFrom: MHz(433.400), shownTo: MHz(433.575), bw: 12000, bwNote: 'URE (IARU: sin límite)',  modes: 'FM, voz digital',
       use: 'Símplex FM y voz digital, canales de 25 kHz', kind: 'simplex',
       points: [P(433.400, 'SSTV (FM/AFSK)'), P(433.450, 'Llamada voz digital'), P(433.500, 'Llamada FM')],
     },
     {
-      from: MHz(433.5875), to: MHz(434.000), shownFrom: MHz(433.600), bw: null, modes: 'Todos los modos',
+      from: MHz(433.5875), to: MHz(434.000), shownFrom: MHz(433.600), bw: 20000, bwNote: 'URE (IARU: sin límite)',  modes: 'Todos los modos',
       use: 'Todos los modos', kind: 'all',
       points: [
         P(433.600, 'RTTY (AFSK/FM)', { ure: true }), R(433.625, 433.775, 'Comunicaciones digitales'),
@@ -261,7 +266,7 @@ export const SEGMENTS = {
       ],
     },
     {
-      from: MHz(434.000), to: MHz(434.594), shownTo: MHz(434.5875), bw: null, modes: 'Todos los modos',
+      from: MHz(434.000), to: MHz(434.594), shownTo: MHz(434.5875), bw: 12000, bwNote: 'URE (IARU: sin límite)',  modes: 'Todos los modos',
       use: 'Todos los modos (ATV analógica prohibida desde 2021)', kind: 'all',
       points: [
         P(434.000, 'Centro de experimentos digitales; LoRa y datos hasta 125 kHz'),
@@ -269,7 +274,7 @@ export const SEGMENTS = {
       ],
     },
     {
-      from: MHz(434.594), to: MHz(435.000), shownFrom: MHz(434.600), shownTo: MHz(434.9875), bw: null, modes: 'FM, voz digital',
+      from: MHz(434.594), to: MHz(435.000), shownFrom: MHz(434.600), shownTo: MHz(434.9875), bw: 12000, bwNote: 'URE (IARU: sin límite)',  modes: 'FM, voz digital',
       use: 'Salidas de repetidores (12,5 kHz, −1,6 MHz)', kind: 'rptout',
       points: [R(434.600, 434.9875, 'Salidas RU368–RU399')],
     },

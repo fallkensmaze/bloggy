@@ -45,3 +45,11 @@ por la URE llevan `ure: true` (etiqueta «URE»); las frecuencias de software, `
 - Repetidores españoles de 70 cm con −7,6 MHz: analógicos 438,650–439,425 / 431,050–431,825;
   digitales 438,200–438,525 / 430,600–430,925.
 - Símplex de 70 cm cada 25 kHz (433,400–433,575), en lo que coinciden la URE y la IARU.
+
+### Revisión externa (diciembre de 2026)
+- Anchos en 70 cm: el handbook pone «No limit» en casi todas las filas y la URE fija 12 o 20 kHz.
+  Se muestra el de la URE como norma nacional, con la nota «IARU: sin límite».
+- 144,100–144,110: la fila del handbook dice CW y MGM, pero su nota a hace exclusiva la telegrafía
+  hasta 144,110. Se explica en el segmento en lugar de mover el límite.
+- Los topes de fila se muestran en 431,9875 y 432,9875, el último canal que cita el handbook, aunque
+  la tabla rotula los bordes como 431,975 y 432,975.
