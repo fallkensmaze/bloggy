@@ -69,6 +69,9 @@ t('key frequencies land in the right segment', () => {
   assert.equal(segmentAt(MHz(145.600)).kind, 'rptout')
   assert.equal(segmentAt(MHz(145.000)).kind, 'rptin')
   assert.equal(segmentAt(MHz(144.975)).kind, 'rptin')
+  assert.equal(segmentAt(MHz(145.575)).kind, 'rptout') // RV46 (handbook V10.03 y URE)
+  assert.equal(segmentAt(MHz(144.492)).kind, 'beacon')
+  assert.equal(segmentAt(MHz(438.650)).kind, 'national')
   assert.equal(segmentAt(MHz(145.800)).kind, 'sat')
   assert.equal(segmentAt(MHz(433.500)).kind, 'simplex')
   assert.equal(segmentAt(MHz(433.450)).kind, 'simplex')
@@ -102,6 +105,10 @@ t('simplex lists', () => {
   for (const g of [145.2375, 145.2875, 145.3375, 145.300]) assert.equal(v.find((c) => c.hz === MHz(g)).status, 'avoid')
   const u = simplexChannels('uhf')
   assert.equal(u[0].name, 'U272'); assert.equal(u.at(-1).name, 'U286'); assert.equal(u.length, 15)
+  // URE e IARU: símplex de 70 cm cada 25 kHz; los intermedios no son canales del plan.
+  assert.equal(u.find((c) => c.name === 'U273').status, 'offgrid')
+  assert.equal(u.find((c) => c.name === 'U274').status, 'free')
+  assert.equal(u.filter((c) => c.status !== 'offgrid').length, 8)
   for (const c of [...v, ...u]) assert.equal(segmentAt(c.hz).kind, 'simplex', c.name)
 })
 
@@ -110,21 +117,32 @@ t('repeater pairs', () => {
   const rv48 = v.find((r) => r.name === 'RV48')
   assert.equal(rv48.out, MHz(145.6)); assert.equal(rv48.in, MHz(145.0))
   assert.equal(v.at(-1).name, 'RV63'); assert.equal(v.at(-1).in, MHz(145.1875))
-  assert.equal(v[0].in, MHz(144.975)); assert.equal(v[0].dv, true)
+  assert.equal(v[0].name, 'RV46'); assert.equal(v[0].in, MHz(144.975))
   const u = repeaterChannels('uhf')
-  assert.equal(u[0].name, 'RU368'); assert.equal(u[0].in, MHz(433.0))
-  assert.equal(u.at(-1).name, 'RU398'); assert.equal(u.at(-1).in, MHz(433.375))
-  for (const r of [...v, ...u]) {
-    // Las salidas DV 145,575/145,5875 están dentro del segmento símplex IARU.
-    assert.equal(segmentAt(r.out).kind, r.dv ? 'simplex' : 'rptout', r.name)
+  const ru = u.filter((r) => r.group === 'ru16')
+  assert.equal(ru[0].name, 'RU368'); assert.equal(ru[0].in, MHz(433.0))
+  assert.equal(ru.at(-1).name, 'RU398'); assert.equal(ru.at(-1).in, MHz(433.375))
+  for (const r of [...v, ...ru]) {
+    assert.equal(segmentAt(r.out).kind, 'rptout', r.name)
     assert.equal(segmentAt(r.in).kind, 'rptin', r.name)
   }
+  // España, −7,6 MHz: analógicos 438,650–439,425 ← 431,050–431,825; digitales 438,200–438,525 ← 430,600–430,925.
+  const an = u.filter((r) => r.group === 'ru76a')
+  assert.equal(an[0].name, 'RU692'); assert.equal(an[0].in, MHz(431.050))
+  assert.equal(an.at(-1).out, MHz(439.425)); assert.equal(an.at(-1).in, MHz(431.825))
+  const dg = u.filter((r) => r.group === 'ru76d')
+  assert.equal(dg[0].in, MHz(430.600)); assert.equal(dg.at(-1).in, MHz(430.925))
 })
 
 t('lookup warnings', () => {
-  assert.ok(lookup('432.6').warnings.some((w) => w.includes('432 y 433')))
+  // URE: sin FM en 144,000–144,500 y 432,000–432,500, pero sí en 432,600 (entradas de repetidor).
+  assert.ok(lookup('432.2').warnings.some((w) => w.includes('432,000–432,500')))
+  assert.equal(lookup('432.6').warnings.some((w) => w.includes('FM')), false)
+  assert.ok(lookup('144.3').warnings.some((w) => w.includes('144,000–144,500')))
   assert.ok(lookup('145.650').warnings.some((w) => w.includes('símplex')))
-  assert.ok(lookup('145.575').warnings.some((w) => w.includes('símplex')))
+  assert.ok(lookup('145.575').warnings.some((w) => w.includes('RV46')))
+  assert.ok(lookup('438.800').warnings.some((w) => w.includes('RU704')))
+  assert.ok(lookup('433.4125').warnings.some((w) => w.includes('25 kHz')))
   assert.equal(lookup('RV56').warnings.some((w) => w.includes('símplex')), false)
   assert.ok(lookup('144.45').warnings.some((w) => w.includes('balizas')))
   assert.ok(lookup('150').error)

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   BANDS, SEGMENTS, QUICK, KIND_LABELS,
-  formatMHz, channelName, simplexChannels, repeaterChannels, lookup,
+  formatMHz, channelName, simplexChannels, repeaterGroups, lookup, ALLOCATION,
 } from '../utils/bandPlan'
 import { readChoice } from '../utils/localSettings'
 import '../styles/bandplan.css'
@@ -17,6 +17,7 @@ const STATUS = {
   call: { label: 'Llamada', cls: 'bp-st--call' },
   avoid: { label: 'Evitar', cls: 'bp-st--avoid' },
   free: { label: 'Libre', cls: 'bp-st--free' },
+  offgrid: { label: 'Intermedio', cls: 'bp-st--offgrid' },
 }
 
 function Freq({ hz, decimals }) {
@@ -111,6 +112,7 @@ function PlanView({ bandId }) {
                 <td>{s.modes}</td>
                 <td>
                   <strong>{s.use}</strong>
+                  {s.note && <div className="bp-segnote">{s.note}</div>}
                   {s.points.length > 0 && (
                     <ul className="bp-points">
                       {s.points.map((p) => (
@@ -138,8 +140,8 @@ function SimplexView({ bandId }) {
     <>
       <p className="bp-muted">
         Canales de 12,5 kHz. {bandId === 'vhf'
-          ? 'Por encima de 145,5625 empiezan las salidas de repetidores DV (145,575): no usar para símplex.'
-          : '433,400 (U272) es SSTV. Entre 432 y 433 MHz no se usa FM de voz.'}
+          ? 'Por encima de 145,5625 empiezan las salidas de repetidores (145,575, RV46): no usar para símplex.'
+          : 'El plan define los símplex de 70 cm cada 25 kHz; los intermedios de 12,5 kHz se muestran atenuados. 433,400 (U272) es SSTV.'}
       </p>
       <div className="bp-grid">
         {ch.map((c) => (
@@ -155,23 +157,26 @@ function SimplexView({ bandId }) {
 }
 
 function RepeaterView({ bandId }) {
-  const rows = repeaterChannels(bandId)
-  const shift = BANDS[bandId].repeaterShift / 1e6
+  const groups = repeaterGroups(bandId)
   return (
     <>
-      <p className="bp-muted">Desplazamiento {String(shift).replace('.', ',')} MHz (la entrada es más baja). El nombre RV/RU usa la frecuencia de salida.</p>
-      <div className="bp-table-wrap">
-        <table className="bp-table bp-table--compact">
-          <thead><tr><th>Canal</th><th>Salida (RX)</th><th>Entrada (TX)</th><th /></tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.out}>
-                <td>{r.name}</td><td><Freq hz={r.out} decimals={4} /></td><td><Freq hz={r.in} decimals={4} /></td>
-                <td>{r.dv && <span className="bp-tag">solo DV</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <p className="bp-muted">La entrada (TX) es más baja que la salida (RX). El nombre RV/RU usa la frecuencia de salida. Todos los canales de repetidor admiten FM o voz digital.</p>
+      <div className="bp-rpt-groups">
+        {groups.map((g) => (
+          <div key={g.id} className="bp-table-wrap">
+            <h3 className="bp-h3">{g.label}</h3>
+            <table className="bp-table bp-table--compact">
+              <thead><tr><th>Canal</th><th>Salida (RX)</th><th>Entrada (TX)</th></tr></thead>
+              <tbody>
+                {g.rows.map((r) => (
+                  <tr key={r.out}>
+                    <td>{r.name}</td><td><Freq hz={r.out} decimals={4} /></td><td><Freq hz={r.in} decimals={4} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
       </div>
     </>
   )
@@ -199,6 +204,7 @@ export default function BandPlan() {
         ))}
       </div>
       <BandBar bandId={bandId} />
+      <p className="bp-muted bp-alloc">España: {ALLOCATION[bandId]}</p>
       <div className="bp-chips bp-views">
         {VIEWS.map((v) => (
           <button key={v.id} className={`bp-btn ${view === v.id ? 'bp-btn--on' : ''}`} onClick={() => setView(v.id)}>{v.label}</button>
@@ -214,8 +220,9 @@ export default function BandPlan() {
         <h2>Notas</h2>
         <ul>
           <li>FT8, MSK144, JS8Call, Q65 y WSPR se indican como frecuencia de <em>dial</em> en USB: la señal queda unos cientos de hercios o kilohercios por encima.</li>
-          <li>SOTA no tiene canal oficial en 2 m ni en 70 cm: se llama en la frecuencia de llamada FM (o 144,300 en SSB) y se hace QSY a un símplex libre.</li>
-          <li>Los segmentos 430–432 y 438–440 MHz dependen del plan nacional; las subdivisiones mostradas son las publicadas por la URE.</li>
+          <li>SOTA no tiene canal oficial en 2 m ni en 70 cm. El handbook IARU R1 pide expresamente no usar las frecuencias de llamada para actividades como SOTA: se llama y se opera la activación en un símplex libre.</li>
+          <li>Los segmentos 430–432 y 438–440 MHz dependen del plan nacional; las subdivisiones mostradas son las de la URE (repetidores españoles de 70 cm con desplazamiento de −7,6 MHz).</li>
+          <li>Fuentes: página «Bandas atribuidas» de la URE y VHF Managers Handbook IARU R1 V10.03 (febrero de 2026). Donde difieren, se indica en la tabla.</li>
           <li>Las marcas «uso habitual» son costumbre de software o de la comunidad, no asignaciones del plan.</li>
           <li>Consulta de estudio. Ante cualquier discrepancia prevalece el plan vigente de la IARU R1 / URE y la normativa (CNAF).</li>
         </ul>

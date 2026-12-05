@@ -88,3 +88,11 @@ span.bp-st--free { color: var(--accent-green); }
   .bp-tab { font-size: 16px; padding: 10px; }
   .bp-qfreq { font-size: 22px; }
 }
+
+.bp-st--offgrid { opacity: 0.55; }
+.bp-st--offgrid .bp-ch-name { color: var(--text-muted); }
+span.bp-st--offgrid { color: var(--text-muted); }
+.bp-segnote { font-size: 12.5px; color: var(--accent-orange); margin-top: 4px; }
+.bp-alloc { margin-top: -6px; }
+.bp-h3 { font-size: 14px; margin: 8px 0 4px; color: var(--text-secondary); }
+.bp-rpt-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
