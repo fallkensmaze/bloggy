@@ -121,7 +121,6 @@ t('repeater pairs', () => {
   const u = repeaterChannels('uhf')
   const ru = u.filter((r) => r.group === 'ru16')
   assert.equal(ru[0].name, 'RU368'); assert.equal(ru[0].in, MHz(433.0))
-  assert.equal(ru.at(-1).name, 'RU398'); assert.equal(ru.at(-1).in, MHz(433.375))
   for (const r of [...v, ...ru]) {
     assert.equal(segmentAt(r.out).kind, 'rptout', r.name)
     assert.equal(segmentAt(r.in).kind, 'rptin', r.name)
@@ -134,17 +133,23 @@ t('repeater pairs', () => {
   assert.equal(dg[0].in, MHz(430.600)); assert.equal(dg.at(-1).in, MHz(430.925))
 })
 
-t('URE prevails: 2 m low segments and 25 kHz repeater channels', () => {
-  // Página «Bandas atribuidas» de la URE: 144,000–144,110 CW/EME (satélites 144,0025–144,025).
-  assert.equal(segmentAt(MHz(144.010)).kind, 'cw')
-  assert.equal(segmentAt(MHz(144.010)).to, MHz(144.110))
-  assert.equal(segmentAt(MHz(144.170)).from, MHz(144.150))
-  assert.equal(segmentAt(MHz(144.300)).from, MHz(144.180))
-  assert.equal(segmentAt(MHz(144.370)).from, MHz(144.360))
-  // URE: entradas/salidas 433/434 en canales de 25 kHz; RU369 es intermedio.
+t('IARU V10.03 segments with Spanish national use', () => {
+  // Handbook V10.03: 144,000–144,025 satélites, 144,025–144,100 CW, 144,150–144,400 CW/SSB/MGM.
+  assert.equal(segmentAt(MHz(144.010)).kind, 'sat')
+  assert.equal(segmentAt(MHz(144.050)).kind, 'cw')
+  assert.equal(segmentAt(MHz(144.370)).from, MHz(144.150))
+  assert.equal(segmentAt(MHz(144.9625)).kind, 'digital')
+  // 432,000–432,400 un solo segmento de 2700 Hz; ATV analógica retirada de 430–440.
+  assert.equal(segmentAt(MHz(432.010)).bw, 2700)
+  assert.equal(segmentAt(MHz(432.010)).to, MHz(432.400))
+  assert.equal(SEGMENTS.uhf.some((sg) => /\bATV/.test(sg.modes)), false)
+  // Repetidores IARU 433/434 cada 12,5 kHz: RU368–RU399.
   const ru = repeaterChannels('uhf').filter((r) => r.group === 'ru16')
-  assert.equal(ru.find((r) => r.name === 'RU369').offGrid, true)
-  assert.equal(ru.find((r) => r.name === 'RU370').offGrid, false)
+  assert.equal(ru.length, 32); assert.equal(ru.at(-1).name, 'RU399'); assert.equal(ru.at(-1).in, MHz(433.3875))
+  // Usos nacionales URE marcados como tales.
+  const pts = SEGMENTS.vhf.flatMap((sg) => sg.points)
+  assert.equal(pts.find((p) => p.hz === MHz(145.300)).ure, true)
+  assert.equal(pts.find((p) => p.hz === MHz(145.375)).ure, undefined)
 })
 
 t('lookup warnings', () => {
@@ -158,6 +163,7 @@ t('lookup warnings', () => {
   assert.ok(lookup('433.4125').warnings.some((w) => w.includes('25 kHz')))
   assert.equal(lookup('RV56').warnings.some((w) => w.includes('símplex')), false)
   assert.ok(lookup('144.45').warnings.some((w) => w.includes('balizas')))
+  assert.ok(lookup('144.001').warnings.some((w) => w.includes('144,0025')))
   assert.ok(lookup('150').error)
   assert.equal(lookup('V40').simplex.status, 'call')
 })

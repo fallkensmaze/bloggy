@@ -42,7 +42,7 @@ function Lookup() {
             <span className="bp-chip bp-chip--band">{r.band.label}</span>
           </div>
           {r.segment && (
-            <p><strong>{r.segment.use}</strong> · {r.segment.modes} · ancho máx. {r.segment.bw / 1000} kHz
+            <p><strong>{r.segment.use}</strong> · {r.segment.modes} · ancho máx. {r.segment.bw == null ? 'sin límite' : r.segment.bw >= 1000 ? `${r.segment.bw / 1000} kHz` : `${r.segment.bw} Hz`}
               {' '}(<Freq hz={r.segment.shownFrom ?? r.segment.from} />–<Freq hz={r.segment.shownTo ?? r.segment.to} />)</p>
           )}
           {r.points.length > 0 && <p>Uso: {r.points.map((p) => p.label).join(' · ')}</p>}
@@ -108,7 +108,7 @@ function PlanView({ bandId }) {
             {rows.map((s) => (
               <tr key={s.from}>
                 <td className="bp-nowrap"><i className={`bp-dot bp-k--${s.kind}`} /><Freq hz={s.shownFrom ?? s.from} />–<Freq hz={s.shownTo ?? s.to} /></td>
-                <td className="bp-nowrap">{s.bw >= 1000 ? `${s.bw / 1000} kHz` : `${s.bw} Hz`}</td>
+                <td className="bp-nowrap">{s.bw == null ? 'Sin límite' : s.bw >= 1000 ? `${s.bw / 1000} kHz` : `${s.bw} Hz`}</td>
                 <td>{s.modes}</td>
                 <td>
                   <strong>{s.use}</strong>
@@ -120,7 +120,7 @@ function PlanView({ bandId }) {
                           <Freq hz={p.hz} />{p.to != null && <>–<Freq hz={p.to} /></>} {p.label}
                           {p.dial && <span className="bp-tag">dial USB</span>}
                           {p.custom && <span className="bp-tag bp-tag--custom">uso habitual</span>}
-                          {p.iaru && <span className="bp-tag">solo IARU</span>}
+                          {p.ure && <span className="bp-tag bp-tag--ure">URE</span>}
                         </li>
                       ))}
                     </ul>
@@ -170,8 +170,8 @@ function RepeaterView({ bandId }) {
               <thead><tr><th>Canal</th><th>Salida (RX)</th><th>Entrada (TX)</th></tr></thead>
               <tbody>
                 {g.rows.map((r) => (
-                  <tr key={r.out} className={r.offGrid ? 'bp-offgrid-row' : ''}>
-                    <td>{r.name}{r.offGrid && <span className="bp-tag">intermedio</span>}</td><td><Freq hz={r.out} decimals={4} /></td><td><Freq hz={r.in} decimals={4} /></td>
+                  <tr key={r.out}>
+                    <td>{r.name}</td><td><Freq hz={r.out} decimals={4} /></td><td><Freq hz={r.in} decimals={4} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -192,7 +192,7 @@ export default function BandPlan() {
     <div className="bp-page">
       <header>
         <h1>Plan de bandas 2 m y 70 cm</h1>
-        <p className="bp-muted">Según la URE (IARU Región 1). Llamadas FM y voz digital, SOTA, APRS, FT8, canales símplex y repetidores.</p>
+        <p className="bp-muted">Plan IARU Región 1 vigente (handbook V10.03, 2026) con la normativa española de la URE. Llamadas FM y voz digital, SOTA, APRS, FT8, canales símplex y repetidores.</p>
       </header>
 
       <Lookup />
@@ -222,8 +222,9 @@ export default function BandPlan() {
         <ul>
           <li>FT8, MSK144, JS8Call, Q65 y WSPR se indican como frecuencia de <em>dial</em> en USB: la señal queda unos cientos de hercios o kilohercios por encima.</li>
           <li>SOTA no tiene canal oficial en 2 m ni en 70 cm. El handbook IARU R1 pide expresamente no usar las frecuencias de llamada para actividades como SOTA: se llama y se opera la activación en un símplex libre.</li>
-          <li>Los segmentos 430–432 y 438–440 MHz dependen del plan nacional; las subdivisiones mostradas son las de la URE (repetidores españoles de 70 cm con desplazamiento de −7,6 MHz).</li>
-          <li>Referencia: página «Bandas atribuidas» de la URE; cuando difiere del VHF Managers Handbook IARU R1 V10.03 (febrero de 2026), manda la URE y la diferencia se indica en la tabla. «solo IARU» marca lo que la URE no lista.</li>
+          <li>Los segmentos 430–432 y 438–440 MHz dependen del plan nacional; en España los repetidores de 70 cm usan desplazamiento de −7,6 MHz.</li>
+          <li>Desde el 1 de enero de 2021 la ATV analógica no está permitida en 430–440 MHz; la DATV de banda estrecha puede usar 436–438 MHz.</li>
+          <li>Fuentes: VHF Managers Handbook IARU R1 V10.03 (febrero de 2026), el plan vigente que la URE aplica como sección española de la IARU, y página «Bandas atribuidas» de la URE (contenido de 2018, editada en 2024) para la atribución, las potencias, la prohibición de FM y la subdivisión española de 430–432 y 438–440 MHz. La etiqueta «URE» marca usos nacionales que no están en el handbook.</li>
           <li>Las marcas «uso habitual» son costumbre de software o de la comunidad, no asignaciones del plan.</li>
           <li>Consulta de estudio. Ante cualquier discrepancia prevalece el plan vigente de la IARU R1 / URE y la normativa (CNAF).</li>
         </ul>

@@ -43,7 +43,6 @@
 .bp-k--rptout { background: #4c8a89; }
 .bp-k--simplex { background: #a3be8c; }
 .bp-k--sat { background: #ebcb8b; }
-.bp-k--atv { background: #7b6a8f; }
 .bp-k--national { background: #6b7688; }
 
 .bp-quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -96,4 +95,4 @@ span.bp-st--offgrid { color: var(--text-muted); }
 .bp-alloc { margin-top: -6px; }
 .bp-h3 { font-size: 14px; margin: 8px 0 4px; color: var(--text-secondary); }
 .bp-rpt-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
-.bp-offgrid-row { opacity: 0.5; }
+.bp-tag--ure { color: var(--accent-blue); }

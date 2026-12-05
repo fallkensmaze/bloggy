@@ -14,45 +14,34 @@ WSPR, APRS), canales símplex de 12,5 kHz con su estado y pares de repetidores R
 (U280 = 433,500). RVnn/RUnnn nombran el repetidor por su salida; desplazamiento −600 kHz
 en 2 m y −1,6 MHz en 70 cm.
 
-## Fuentes
+## Fuentes y criterio (revisión de diciembre de 2026)
 
-- URE, página «Bandas atribuidas» (https://www.ure.es/bandas-atribuidas/), secciones de 144 y 432 MHz.
-- IARU Región 1, VHF Managers Handbook V10.03 (febrero de 2026), tablas de 144–146 y 430–440 MHz.
+| Fuente | Fecha | Uso en la app |
+|---|---|---|
+| IARU R1, VHF Managers Handbook V10.03 | Febrero de 2026 | **Base**: segmentos, canalización y usos |
+| URE, «Bandas atribuidas» (ure.es) | Contenido de 2018, editada en junio de 2024 | Lo nacional: atribución, potencias, prohibición de FM, subdivisión de 430–432 y 438–440 |
+| PDF de la URE (2006, 2019) y planes sueltos de la IARU (2020–2021) | — | Superados; no se usan |
 
-Donde difieren, el segmento lleva una nota. Las frecuencias de software (FT8, MSK144, JS8Call,
-Q65/JT65, WSPR en 70 cm) no aparecen en ninguna de las dos fuentes y se marcan como `custom`.
+La URE es la sección española de la IARU y aplica el plan de la Región 1. Su página no se ha
+actualizado desde 2018, por eso la canalización sigue el handbook de 2026. Los usos publicados solo
+por la URE llevan `ure: true` (etiqueta «URE»); las frecuencias de software, `custom` («habitual»).
 
-## Correcciones al resumen de partida (comprobadas con la URE, diciembre de 2026)
+### Lo que cambia respecto a la página de la URE
+- 2 m: 144,000–144,025 bajada de satélites (2700 Hz) y 144,025–144,100 CW. No se transmite por
+  debajo de 144,0025.
+- 2 m: 144,150–144,400 es un único segmento CW/SSB/MGM, y el segmento digital acaba en 144,9625.
+- 2 m: 144,491–144,493 son balizas personales MGM (WSPR) y 145,375 es la llamada de voz digital.
+- 70 cm: 432,000–432,400 es un único segmento de banda estrecha de 2700 Hz; 432,491–432,493 es MGM
+  experimental; 432,500 es la nueva frecuencia APRS.
+- 70 cm: repetidores de 433/434 cada 12,5 kHz (RU368–RU399, entradas 433,000–433,3875).
+- 70 cm: **la ATV analógica no está permitida en 430–440 MHz desde 2021**. La DATV estrecha va en
+  436–438 MHz, con prioridad de los satélites.
+- 70 cm: pasarelas FM símplex a Internet en 433,950–434,050, y LoRa/datos hasta 125 kHz cerca de 434,000.
 
-- **FM prohibida**: en 144,000–144,500 y 432,000–432,500, no en 432–433. De 432,600 a 432,975 hay
-  entradas de repetidor (25 kHz, +2 MHz).
-- **Símplex de 70 cm cada 25 kHz** (433,400–433,575), según la URE y la IARU. U273, U275… son
-  intermedios, no canales del plan.
-- **Repetidores españoles de 70 cm**: analógicos con salida 438,650–439,425 y entrada
-  431,050–431,825 (−7,6 MHz); digitales con salida 438,200–438,525 y entrada 430,600–430,925.
-- **Salidas de repetidor en 2 m desde 145,575 (RV46)**, con entrada 144,975. Ya no son canales
-  «solo DV»: el handbook V10.03 y la URE ponen el límite del símplex en 145,5625.
-- **Segmento digital de 2 m**: 144,794–144,9695 (URE; el handbook pone 144,9625), con APRS en 144,800
-  y pasarelas DV a Internet de 144,8125 a 144,8625.
-- **WSPR en 2 m**: 144,491–144,493 son balizas personales MGM (URE: 144,4920 ± 500 Hz).
-- **MGM en 2 m**: 144,170 es la llamada MGM alternativa de la URE; FT8 (144,174) y JS8Call (144,178)
-  son costumbre de software. La llamada de meteor scatter MGM es 144,370.
-- **Digital por excepción en 70 cm**: 434,450–434,575, no 434,5475.
-- **433,800 APRS**: solo si no se puede usar 144,800. La alternativa oficial es 432,500.
-- **SOTA**: sin canal oficial. El handbook pide no usar las frecuencias de llamada para actividades
-  como SOTA. Se ha quitado «438,050 SOTA-U», que no aparece en ninguna fuente.
-- **Atribución en España**: 2 m a título primario, 600 W; 70 cm a título primario compartido con
-  radiolocalización e ICM, 300 W; 433,050–434,790 es banda ICM.
-
-## Criterio: manda la URE
-
-Si la página de la URE y el handbook IARU difieren, la app sigue a la URE y deja la diferencia en la
-nota del segmento. Los usos que solo figuran en la IARU llevan la etiqueta «solo IARU»; las
-frecuencias de software, «uso habitual». Por la URE:
-
-- 2 m arranca con 144,000–144,110 CW/EME, a 500 Hz y con satélites en 144,0025–144,025. Siguen
-  144,110–144,150, 144,150–144,180, 144,180–144,360 y 144,360–144,399.
-- Las entradas y salidas de repetidor 433/434 van en canales de 25 kHz. Los canales intermedios
-  RU369, RU371… se muestran atenuados.
-- La llamada de voz digital 145,375 no aparece en la página de la URE. Se conserva porque está en el
-  plan IARU y la URE no la contradice.
+### Lo nacional que se mantiene (URE / CNAF)
+- 2 m a título primario, 600 W; 70 cm a título primario compartido con radiolocalización e ICM, 300 W;
+  hasta 1000 W para EME o MS fuera de entornos urbanos.
+- Sin FM en 144,000–144,500 y 432,000–432,500. 433,050–434,790 es banda ICM.
+- Repetidores españoles de 70 cm con −7,6 MHz: analógicos 438,650–439,425 / 431,050–431,825;
+  digitales 438,200–438,525 / 430,600–430,925.
+- Símplex de 70 cm cada 25 kHz (433,400–433,575), en lo que coinciden la URE y la IARU.
