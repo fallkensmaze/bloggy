@@ -22,6 +22,7 @@ export const NAV_LINKS = [
   { href: '/comparar-protocolos-rm', icon: 'bi-file-earmark-diff', label: 'Comparar protocolos RM', section: 'Resonancia magnética' },
   { href: '/acr-qc', icon: 'bi-magnet', label: 'ACR MRI QC', section: 'Resonancia magnética' },
   { href: '/q-codes', icon: 'bi-broadcast', label: 'Códigos Q', section: 'Radioafición' },
+  { href: '/plan-bandas', icon: 'bi-reception-4', label: 'Plan de bandas 2 m / 70 cm', section: 'Radioafición' },
   { href: '/morse', icon: 'bi-soundwave', label: 'Código Morse', section: 'Radioafición' },
   { href: '/morse-runner', icon: 'bi-trophy', label: 'Morse Runner', section: 'Radioafición' },
   { href: '/fdtd-simulator', icon: 'bi-wifi', label: 'Simulador FDTD', section: 'Radioafición' },
