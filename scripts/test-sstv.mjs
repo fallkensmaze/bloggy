@@ -10,7 +10,7 @@
 // against fixed reference values computed by hand, never by the decoder.
 
 import assert from 'node:assert/strict'
-import { SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, pixelWindow, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
+import { HEADER_SECONDS, SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, pixelWindow, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
 
 let passed = 0
 const test = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`) }
@@ -404,6 +404,56 @@ test('clean sharpness: 4 px period bars keep ≥ 52 % (Robot 36) and ≥ 75 % (M
 test('mains hum and rumble far above the signal, without picture, produce no image', () => {
   const sr = 48000, quiet = new Float32Array(sr * 20)
   assert.deepEqual(receive(roomAudio(quiet, 5), sr).kinds, [])
+})
+
+console.log('Room echo (speaker to microphone across a room)')
+// Direct sound plus a diffuse tail: about one reflection every 0.5 ms with
+// Gaussian amplitude decaying 60 dB in rt60, scaled to a direct-to-reverberant
+// ratio drr (dB). A phone a metre or two from a speaker in an ordinary room
+// sits around 0 dB. The echo smears the 10 ms break and, through comb
+// notches, can hide the 1200 Hz start bit and the line syncs: the header used
+// to be found in 6 of 16 rooms at 0 dB, and a found image was dropped as
+// `lost` after 12 lines without a sync.
+function echoTaps(rt60, drr, seed, sr = 48000) {
+  const r = rng(seed), taps = [[0, 1]], tau = rt60 / 6.9
+  let e = 0
+  for (let t = 0.002; t < rt60; t += 0.0005 * (0.5 + r())) { const a = gauss(r) * Math.exp(-t / tau); taps.push([Math.round(t * sr), a]); e += a * a }
+  const g = 10 ** (-drr / 20) / Math.sqrt(e)
+  for (let k = 1; k < taps.length; k++) taps[k][1] *= g
+  return taps
+}
+function withEcho(x, taps) {
+  const y = new Float32Array(x.length)
+  for (const [d, c] of taps) for (let i = d; i < x.length; i++) y[i] += c * x[i - d]
+  return y
+}
+test('room echo (RT60 0.4 s, 0 dB direct-to-reverberant): header found in the right mode in ≥ 12 of 16 rooms, never the wrong one', () => {
+  const sr = 48000, grey = solid(320, 256, [128, 128, 128])
+  for (const modeId of ['robot36', 'martin1']) {
+    const head = encodeSstv(grey, modeId, { sampleRate: sr }).subarray(0, 3 * sr)
+    let found = 0
+    for (let seed = 1; seed <= 16; seed++) {
+      const starts = receive(withEcho(head, echoTaps(0.4, 0, seed)), sr, { chunk: 4096 }).events.filter(e => e.type === 'start')
+      assert.ok(starts.length <= 1 && starts.every(e => e.mode === modeId), `${modeId} seed ${seed}: ${starts.map(e => e.mode)}`)
+      found += starts.length
+    }
+    console.log(`      ${modeId}: ${found}/16`)
+    assert.ok(found >= 12, `${modeId}: header found in ${found}/16`)
+  }
+})
+test('room echo: a Robot 36 picture whose syncs are buried runs on to the last line, on time', () => {
+  const sr = 48000
+  const res = receive(withEcho(encodeSstv(cards.robot36, 'robot36', { sampleRate: sr }), echoTaps(0.4, 0, 1)), sr, { chunk: 4096 })
+  assert.deepEqual(res.kinds, ['start', 'end'])
+  const end = res.events.find(e => e.type === 'end')
+  assert.equal(end.complete, true); assert.equal(end.lines, 240)
+  // The echo of earlier pixels and lines blurs the picture itself (at 0 dB
+  // it is barely recognisable, whatever the decoder), so what is checked is
+  // the timing: after 240 lines the receiver must expect line 240 where the
+  // encoder put it (0.2 s lead + 0.91 s header + 240 × 150 ms), within 2 ms.
+  const want = (0.2 + HEADER_SECONDS + 240 * 0.15) * sr, slip = (res.rx.expected - want) / sr * 1000
+  console.log(`      line timing after 240 lines: ${slip.toFixed(2)} ms`)
+  assert.ok(Math.abs(slip) <= 2, `line timing ${slip.toFixed(2)} ms`)
 })
 
 console.log('False positives and header checks')

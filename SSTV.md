@@ -64,12 +64,22 @@ la decodificación de archivos, la autoprueba de la página y las pruebas de Nod
    índices absolutos; la entrada se procesa en trozos de 2048 muestras, así que
    da igual el tamaño de bloque con que se alimente.
 4. **Cabecera.** Bloques de 2 ms (media recortada) clasificados en L
-   (1900 ± 200 Hz), B (900–1500 Hz) u otro. Hace falta ≥100 ms de L, un corte
-   de 3 a 14 bloques B, ≥100 ms de L y dos bloques B (bit de inicio). Se toleran
-   hasta 4 bloques sueltos seguidos («otro», o una B aislada dentro de un
-   líder), que el ruido cerca del umbral de FM produce; lo que rechaza una
-   cabecera falsa son las comprobaciones del VIS. El inicio se afina en el
-   cruce de 1550 Hz. Los bits se leen en ±10 ms del centro.
+   (1900 ± 200 Hz), B (900–1500 Hz) u otro, en un anillo de 512 ms. Un
+   candidato a bit de inicio es el comienzo de una racha de dos bloques B
+   precedida por un líder casi todo L: ≥ 70 % de los últimos 300 ms y ≥ 50 %
+   de los 100 ms inmediatos. **El corte de 10 ms entre los dos líderes no se
+   exige**: con el altavoz y el micrófono en una habitación, el eco lo emborrona
+   y la cola de 1200 Hz salpica de bloques B y X el comienzo del segundo líder,
+   y la versión anterior (líder, corte de 3–14 bloques B, líder, con reinicio
+   tras 4 bloques sueltos) descartaba la cabecera entera. El historial no se
+   borra con un candidato falso, así que uno dentro del líder (que rechaza el
+   VIS) no tapa el bit de inicio real. Lo que rechaza una cabecera falsa son
+   las comprobaciones del VIS. El inicio se afina en el cruce de 1550 Hz. Los
+   bits se leen en ±10 ms del centro. Si el VIS no cuadra ahí, se vuelve a leer
+   en la alineación que hace más decididos los bits (±12 ms en pasos de
+   0,5 ms) y luego un bit antes (el eco del líder de 600 ms, o una muesca del
+   eco en 1200 Hz, puede tapar el bit de inicio entero y la racha B empieza en
+   el primer bit de datos); cada intento pasa las mismas comprobaciones.
    Por debajo del umbral de FM toda lectura se desplaza hacia el centro del
    filtro: `f_leída ≈ 1700 + g·(f + desintonía − 1700)` con una ganancia de
    contraste `g < 1` (a 0 dB, 1100 Hz se lee como ~1330). Por eso los bits se
@@ -79,8 +89,12 @@ la decodificación de archivos, la autoprueba de la página y las pruebas de Nod
    conocidos: puntuación de cada código con su paridad, como mucho un bit de
    distancia a la decisión dura y ese bit dudoso, y el segundo código claramente
    por detrás; si Robot 36 y Martin M1 (a dos bits) quedan cerca, deciden los
-   sincronismos de las tres primeras líneas de cada modo. Se exigen además bits
-   de inicio y de parada a 1200 ± 250 Hz y bits de datos en 950–1450 Hz (ya
+   sincronismos de las tres primeras líneas de cada modo, pero solo si la
+   evidencia es clara (puntuación > −0,5 y 0,2 por encima de la del modo de
+   los bits: con eco los sincronismos se pierden y ambos modos dan ≈ −1). Se
+   exigen además el bit de parada a 1200 ± 500 Hz y el de inicio o el de
+   parada a 1200 ± 250 Hz (el de inicio puede quedar tapado por el eco del
+   líder), y bits de datos en 950–1450 Hz (ya
    corregidos con `g` y la desintonía). La desintonía se acota a ±150 Hz y se
    resta a partir de ahí; `g` corrige también el contraste de los píxeles. La
    imagen empieza a recibirse ~1,25 s después del bit de inicio (lo que tarda
@@ -102,11 +116,18 @@ la decodificación de archivos, la autoprueba de la página y las pruebas de Nod
    nominal como una creencia previa de ±0,05 % en el reloj frente a la
    dispersión de los flancos (`λ = σ²/σ_b²`, máximo 20 líneas²), de modo que
    pocos flancos con ruido no tuercen la imagen y con flancos limpios queda el
-   ajuste libre. Un flanco a más de 1,5 ms de la recta se descarta: el ruido no
+   ajuste libre. Con menos de 8 flancos repartidos en más del doble de líneas
+   (sincronismos enterrados en eco que aparecen de vez en cuando) la pendiente
+   es el periodo nominal y solo se ajusta el origen: cuatro flancos así
+   inclinaban una imagen Robot 36 15 ms al final. Un flanco a más de 1,5 ms de la recta se descarta: el ruido no
    hace temblar las líneas y un error de reloj del 0,1 % se sigue hasta la
    última línea. Las posiciones de
    los píxeles dentro de la línea se escalan con el periodo medido. Si no hay
-   flanco se usa el esperado; más de 12 seguidas → `lost` y fin incompleto.
+   flanco se usa el esperado; más de 12 seguidas → `lost` y fin incompleto,
+   pero solo si la potencia de la línea ha caído por debajo de −13 dB de la
+   medida durante el VIS: en una habitación el eco puede enterrar todos los
+   sincronismos de 1200 Hz mientras la imagen sigue llegando, y entonces las
+   líneas siguen al periodo ajustado o nominal hasta la última.
 6. **Señal/ruido.** Por línea, los momentos de la envolvente tras el FIR
    (`M2 = E|z|²`, `M4 = E|z|⁴`, media móvil de ~3 líneas): con señal de
    envolvente constante S y ruido gaussiano complejo N, `S² = 2·M2² − M4` y
@@ -153,6 +174,24 @@ silencio en mitad de un Martin (reemplazando audio: resincroniza; insertado:
 termina incompleta y la siguiente imagen se recibe); ruido puro y tonos sueltos
 sin imagen; paridad errónea y VIS desconocido rechazados; dos imágenes
 seguidas; cabecera cortada y transmisión cortada.
+
+Eco de habitación (altavoz → micrófono): sonido directo más una cola difusa
+(una reflexión gaussiana cada ~0,5 ms que decae 60 dB en RT60 = 0,4 s) con
+relación directo/reverberado de 0 dB, lo normal con un móvil a uno o dos metros
+del altavoz. Exige la cabecera en el modo correcto en ≥ 12 de 16 salas por modo
+(y nunca en el otro) y que una Robot 36 con los sincronismos enterrados llegue
+completa a la línea 240 con la temporización a ±2 ms de la del emisor. Con eco
+la imagen en sí se emborrona (el eco de píxeles y líneas anteriores se suma al
+tono), así que se comprueba el tiempo, no los píxeles.
+
+| Eco (RT60 0,4 s) | Cabecera antes | Cabecera después |
+| --- | --- | --- |
+| directo/reverberado +6 dB | 10/12 | 12/12 |
+| 0 dB | 5/12 (6/16) | 11/12 (13/16) |
+| −3 dB | 1–2/12 | 8/12 |
+
+Antes, además, una imagen encontrada a 0 dB terminaba como `lost` en la línea
+13 (Martin M1 en todas las salas probadas); ahora llega completa.
 
 Banco de ruido (SNR en 3 kHz, 48 kHz): ruido blanco a 10, 6, 3 y 0 dB; una
 «habitación» (nivel 0,05, ruido blanco a 10 dB, retumbe paso bajo de ~75 Hz
@@ -216,6 +255,10 @@ Probado y descartado (medido con el mismo banco):
 
 - Añadir `npm run test:sstv` a `.github/workflows/deploy.yml` (lo hace el
   propietario: los agentes no tocan `.github/`).
+- Con eco fuerte (≤ −3 dB directo/reverberado) la cabecera aún se pierde en
+  una de cada tres salas, y la imagen recibida queda muy degradada: acercar
+  el micrófono al altavoz (o usar un cable) mejora mucho más que el
+  decodificador.
 - Prueba real con micrófono y altavoz entre dos dispositivos y con una emisora,
   y comprobar la SNR estimada con grabaciones reales (el ruido real no es
   blanco ni gaussiano; con modulación de amplitud, la estimación se queda corta).

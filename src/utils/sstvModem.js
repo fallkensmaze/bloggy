@@ -146,6 +146,8 @@ const RING = 1 << 17, MASK = RING - 1 // ≈2.7 s at 48 kHz of instantaneous fre
 const CHUNK = 2048 // analysis runs at least this often, whatever the push size
 const MIX_HZ = 1700
 const HPF_HZ = 400
+const HDR_BLOCKS = 256 // ring of 2 ms header blocks (power of two)
+const LEAD_BLOCKS = 150 // 300 ms of leader looked at before a start bit
 const parity7 = v => { let p = 0; for (; v; v >>= 1) p ^= v & 1; return p }
 
 // Pixel window as a fraction of the pixel: the central half (sharpest) at
@@ -180,7 +182,7 @@ export class SstvReceiver {
     this.events = []
     this.bs = 2 * MS * sampleRate
     this.scan = 0
-    this.hdr = { phase: 0, l1: 0, x: 0, b: 0, l2: 0, sum: 0, cnt: 0, lastLEnd: 0, b2: 0, bStart: 0 }
+    this.hdr = { n: 0, cls: new Uint8Array(HDR_BLOCKS), m: new Float32Array(HDR_BLOCKS), end: new Float64Array(HDR_BLOCKS) }
     this.vis = null
     this.state = 'idle'; this.lineIndex = 0; this.mode = null; this.image = null; this.offset = 0; this.gain = 1
     this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrN = 0; this.window = 0.5
@@ -279,34 +281,35 @@ export class SstvReceiver {
     }
   }
 
-  resetHeader() { Object.assign(this.hdr, { phase: 0, l1: 0, x: 0, b: 0, l2: 0, sum: 0, cnt: 0, b2: 0, bStart: 0 }) }
+  resetHeader() { this.hdr.n = 0 }
 
   // 2 ms blocks: L leader (1900 ± 200), B break/bit (900–1500), X other.
-  // ≥100 ms L, a 3–14 block break, ≥100 ms L, then two B blocks are the start
-  // bit. Up to 4 stray blocks in a row (X, or a lone B inside a leader) are
-  // tolerated, as noise near the FM threshold produces them; the VIS checks
-  // that follow are what reject a false header.
+  // A candidate start bit is the start of a run of B blocks (two in a row)
+  // preceded by a mostly-L leader: ≥ 70 % of the last 300 ms and ≥ 50 % of
+  // the 100 ms just before it. The 10 ms break between the two leaders is not
+  // required: in a room the echo of the speaker smears it (and the 1200 Hz
+  // tail then sprinkles B and X blocks over the start of the second leader),
+  // which used to discard the whole header. The history is not cleared by a
+  // stray run, so a false candidate inside the leader (which the VIS checks
+  // reject) does not hide the real start bit that follows.
   headerBlock(m, start, end) {
-    const cls = Math.abs(m - 1900) <= 200 ? 'L' : m >= 900 && m <= 1500 ? 'B' : 'X'
-    const h = this.hdr
-    if (h.phase === 0) {
-      if (cls === 'L') { h.l1++; h.x = 0 }
-      else if (cls === 'B' && h.l1 >= 50) { h.phase = 1; h.b = 1; h.x = 0 }
-      else if (!(h.l1 > 0 && ++h.x <= 4)) { h.l1 = 0; h.x = 0 }
-    } else if (h.phase === 1) {
-      if (cls === 'B') { if (++h.b > 14) this.resetHeader() } else if (cls === 'X') { if (++h.x > 2) this.resetHeader() }
-      else if (h.b >= 3) Object.assign(h, { phase: 2, l2: 1, sum: m, cnt: 1, lastLEnd: end, x: 0, b2: 0 })
-      else { h.phase = 0; h.l1 += h.b + 1; h.x = 0 } // a stray B inside the first leader
-    } else {
-      if (cls === 'L') { h.l2++; h.sum += m; h.cnt++; h.lastLEnd = end; h.x = 0; h.b2 = 0 }
-      else if (cls === 'B' && h.l2 >= 50) {
-        if (h.b2++ === 0) h.bStart = start
-        else {
-          this.vis = { t0: (h.lastLEnd + h.bStart) / 2, lead: h.sum / h.cnt, off: clamp(h.sum / h.cnt - 1900, -150, 150) }
-          this.resetHeader()
-        }
-      } else if (++h.x > 4) this.resetHeader()
+    const cls = Math.abs(m - 1900) <= 200 ? 1 : m >= 900 && m <= 1500 ? 2 : 0
+    const h = this.hdr, i = h.n++ & (HDR_BLOCKS - 1)
+    h.cls[i] = cls; h.m[i] = m; h.end[i] = end
+    if (cls !== 2 || h.n < LEAD_BLOCKS + 3) return
+    const at = k => (h.n - 1 - k) & (HDR_BLOCKS - 1) // k blocks before the current one
+    if (h.cls[at(1)] !== 2 || h.cls[at(2)] === 2) return // only the second B of a run
+    let ls = 0, sum = 0, near = 0, lastLEnd = -1
+    for (let k = 2; k < LEAD_BLOCKS + 2; k++) {
+      const j = at(k)
+      if (h.cls[j] !== 1) continue
+      ls++; sum += h.m[j]
+      if (k < 52) near++
+      if (lastLEnd < 0) lastLEnd = h.end[j]
     }
+    if (ls < 0.7 * LEAD_BLOCKS || near < 25) return
+    const bStart = h.end[at(1)] - this.bs, lead = sum / ls
+    this.vis = { t0: (lastLEnd + bStart) / 2, lead, off: clamp(lead - 1900, -150, 150) }
   }
 
   readVis() {
@@ -324,6 +327,42 @@ export class SstvReceiver {
       }
     }
     if (best !== null) t0 = best
+    // In a room the echo of the 600 ms leader can hide the start bit, so the
+    // run of B blocks found may begin late, up to the first data bit. If the
+    // header does not check out where it was found, it is read again at the
+    // alignment that makes the bits most decisive (±12 ms in 0.5 ms steps),
+    // then one bit earlier; the same checks apply to each try.
+    let mode = this.checkVis(t0, lead)
+    for (let i = 0; !mode && i < 3; i++) {
+      const t1 = i === 0 ? this.alignVis(t0) : i === 1 ? t0 - 30 * MS * sr : this.alignVis(t0 - 30 * MS * sr)
+      if (i !== 0 || Math.abs(t1 - t0) >= MS * sr) { mode = this.checkVis(t1, lead); if (mode) t0 = t1 }
+    }
+    // t0 is the start of the start bit: ten 30 ms bits, then line 0.
+    if (mode) this.startImage(mode, t0 + 0.3 * sr)
+    return true
+  }
+
+  // Sum over the data bits of the distance of each reading to their midpoint:
+  // highest where every read window sits inside one bit.
+  alignVis(t0) {
+    const sr = this.sampleRate, r = this.visRead
+    let best = t0, top = -Infinity
+    for (let i = 0; i <= 48; i++) {
+      const d = (i & 1 ? i + 1 : -i) / 4 // ms: 0, +0.5, −0.5, +1 … ±12; ties keep the nearest
+      const t = t0 + d * MS * sr
+      let lo = Infinity, hi = -Infinity
+      for (let k = 0; k < 8; k++) { r[k] = this.mean(t + ((k + 1.5) * 30 - 10) * MS * sr, t + ((k + 1.5) * 30 + 10) * MS * sr); lo = Math.min(lo, r[k]); hi = Math.max(hi, r[k]) }
+      let sc = 0
+      for (let k = 0; k < 8; k++) sc += Math.abs(r[k] - (lo + hi) / 2)
+      if (sc > top) { top = sc; best = t }
+    }
+    return best
+  }
+
+  // Validates the VIS read with the start bit at t0. Returns the mode, or null.
+  // Leaves this.gain and this.offset set for the accepted mode.
+  checkVis(t0, lead) {
+    const sr = this.sampleRate
     // Below the FM threshold every reading is pulled towards 1700 Hz:
     // f_read ≈ 1700 + g·(f + offset − 1700), with a contrast gain g < 1. So
     // the data bits are split at the midpoint of their own readings (every
@@ -351,27 +390,32 @@ export class SstvReceiver {
       if (sc > top) { second = top; top = sc; mode = m; word = w } else if (sc > second) second = sc
     }
     const diff = byte ^ word
-    if (diff & (diff - 1)) return true // two or more bits away
-    if (diff && !(Math.abs(r[31 - Math.clz32(diff)] - thr) < 0.25 * (hi - lo))) return true
-    if (top - second < 0.5 * (hi - lo)) return true
+    if (diff & (diff - 1)) return null // two or more bits away
+    if (diff && !(Math.abs(r[31 - Math.clz32(diff)] - thr) < 0.25 * (hi - lo))) return null
+    if (top - second < 0.5 * (hi - lo)) return null
     // Still close (a clean header leads by twice the spread): let the first
     // three line syncs decide between the two modes.
     if (top - second < 1.5 * (hi - lo)) {
       this.offset = clamp(lead - 1900, -150, 150)
       let other = null, sOther = -Infinity
       for (const m of BY_VIS.values()) if (m !== mode) { const v = this.syncScore(m, t0 + 0.3 * sr); if (v > sOther) { sOther = v; other = m } }
-      if (sOther > this.syncScore(mode, t0 + 0.3 * sr)) { mode = other; word = mode.vis | parity7(mode.vis) << 7 }
+      // Only clear evidence overrides the bits: under a room echo the 1200 Hz
+      // syncs can be notched out and both modes score near −1.
+      if (sOther > Math.max(-0.5, this.syncScore(mode, t0 + 0.3 * sr) + 0.2)) { mode = other; word = mode.vis | parity7(mode.vis) << 7 }
     }
     let ones = 0
     for (let k = 0; k < 8; k++) ones += (word >> k) & 1
     const g = (lead - sum / 8) / (1900 - (ones * 1100 + (8 - ones) * 1300) / 8)
-    if (!(g >= 0.4 && g <= 1.15) || hi - lo < 100 * g || hi - lo > 300 * g) return true
+    if (!(g >= 0.4 && g <= 1.15) || hi - lo < 100 * g || hi - lo > 300 * g) return null
     this.gain = Math.min(1, g); this.offset = clamp((lead - MIX_HZ) / g + MIX_HZ - 1900, -150, 150)
-    if (Math.abs(this.tone(raw(0)) - 1200) > 250 || Math.abs(this.tone(raw(9)) - 1200) > 250) return true
-    for (let k = 0; k < 8; k++) { const f = this.tone(r[k]); if (f < 950 || f > 1450) return true }
-    // t0 is the start of the start bit: ten 30 ms bits, then line 0.
-    this.startImage(mode, t0 + 0.3 * sr)
-    return true
+    // Start and stop bits at 1200 Hz: one within 250 Hz, and the stop bit
+    // within 500. The start bit is not required: in a room the echo of the
+    // 600 ms leader (or a notch at 1200 Hz) can dominate it while the data bits
+    // that follow read cleanly.
+    const e0 = Math.abs(this.tone(raw(0)) - 1200), e9 = Math.abs(this.tone(raw(9)) - 1200)
+    if (e9 > 500 || Math.min(e0, e9) > 250) return null
+    for (let k = 0; k < 8; k++) { const f = this.tone(r[k]); if (f < 950 || f > 1450) return null }
+    return mode
   }
 
   // Mean sync-ness (see findEdge) over the central half of the syncs of the
@@ -389,6 +433,12 @@ export class SstvReceiver {
   startImage(mode, lineStart) {
     this.mode = mode; this.state = 'image'; this.lineIndex = 0
     this.expected = lineStart; this.misses = 0; this.histN = 0; this.histAt = 0
+    // Signal power over the VIS (the 300 ms before line 0): a line far below it
+    // is the end of the transmission, not a sync buried in echo.
+    let p = 0
+    const i0 = Math.ceil(lineStart - 0.3 * this.sampleRate), i1 = Math.ceil(lineStart)
+    for (let i = i0; i < i1; i++) p += this.pow[i & MASK]
+    this.refPow = p / (i1 - i0)
     this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrN = 0; this.window = 0.5
     this.image = new Uint8ClampedArray(mode.width * mode.height * 4)
     for (let i = 3; i < this.image.length; i += 4) this.image[i] = 255
@@ -419,7 +469,11 @@ export class SstvReceiver {
     let ss = 0
     for (let i = 0; i < n; i++) { const r = this.histY[i] - my - sxy / sxx * (this.histX[i] - mx); ss += r * r }
     const lam = Math.min(20, ss / Math.max(1, n - 2) / (5e-4 * nominal) ** 2)
-    const slope = (sxy + lam * nominal) / (sxx + lam)
+    // Fewer than eight edges spread over many lines (syncs buried in a room
+    // echo, found now and then) cannot tell a clock error from their own
+    // jitter: four such edges once slanted a Robot 36 picture by 15 ms. Then
+    // the slope is the nominal period and only the origin is fitted.
+    const slope = n < 8 && this.histX[(this.histAt + 15) & 15] - this.histX[(this.histAt + 16 - n) & 15] > 2 * n ? nominal : (sxy + lam * nominal) / (sxx + lam)
     if (Math.abs(slope / nominal - 1) > 0.02) return null
     return { a: my - slope * mx, b: slope }
   }
@@ -474,7 +528,11 @@ export class SstvReceiver {
       if (fit && Math.abs(start - (fit.a + fit.b * this.lineIndex)) > 1.5 * MS * sr) start = null // outlier
     }
     if (start === null) {
-      if (++this.misses > 12) { this.events.push({ type: 'lost', mode: mode.id, lines: this.lineIndex }); this.endImage(false, e); return true }
+      // Twelve lines without a sync end the image only if the signal is gone
+      // (below −13 dB of the header). In a room the echo of the picture can
+      // bury every 1200 Hz sync while the picture itself is still readable:
+      // then the lines run on at the fitted or nominal period.
+      if (++this.misses > 12 && this.linePower(e, nominal) < 0.05 * this.refPow) { this.events.push({ type: 'lost', mode: mode.id, lines: this.lineIndex }); this.endImage(false, e); return true }
     } else {
       this.misses = 0
       this.histX[this.histAt] = this.lineIndex; this.histY[this.histAt] = start
@@ -492,6 +550,13 @@ export class SstvReceiver {
     this.expected = lineStart + period
     if (++this.lineIndex === mode.height) this.endImage(true, this.expected)
     return true
+  }
+
+  linePower(t, period) {
+    const i0 = Math.ceil(t), i1 = Math.ceil(t + period)
+    let s = 0
+    for (let i = i0; i < i1; i++) s += this.pow[i & MASK]
+    return s / (i1 - i0)
   }
 
   // Envelope moments of the line, averaged over the last lines (≈3), give the
