@@ -68,7 +68,7 @@ El [taller de blindajes](SHIELDING_WORKSHOP.md) prioriza la edición de la sala.
 | `/quiz/:quizId` | Quiz individual. |
 | `/host/:quizId` y `/join` | Sesiones multijugador en tiempo real. |
 | `/ptb` y `/ptb/:pasteId` | Secure Paste cifrado en el navegador. |
-| `/sstv` | Estación SSTV (Robot 36 Color y Martin M1): recibe por el micrófono o desde una grabación y envía por el altavoz o como WAV, todo en el navegador. Pruebas: `npm run test:sstv`. |
+| `/sstv` | Estación SSTV (Robot 36/72, Martin M1/M2, Scottie S1/S2 y PD 120): recibe por micrófono o grabación con cascada espectral, enganche sin VIS y rescate post-recepción (inclinación/fase), y envía por el altavoz o como WAV, todo en el navegador. Pruebas: `npm run test:sstv`. |
 
 ## Estructura
 

@@ -10,7 +10,7 @@
 // against fixed reference values computed by hand, never by the decoder.
 
 import assert from 'node:assert/strict'
-import { HEADER_SECONDS, SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, pixelWindow, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
+import { AudioRingRecorder, HEADER_SECONDS, SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, modeDurationSeconds, pixelWindow, redecodeSstvAudio, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
 
 let passed = 0
 const test = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`) }
@@ -502,6 +502,114 @@ test('transmission cut after 30 lines: lost and incomplete end in silence; incom
   assert.deepEqual(finished.kinds, ['start', 'end']); assert.equal(finished.events.find(e => e.type === 'end').complete, false)
   const r = new SstvReceiver(sr); r.push(cut); r.finish(); assert.equal(r.state, 'idle')
   assert.ok(errors(silent.images[0], cards.robot36.data, 320, [0, 28]).luma < 3)
+})
+
+console.log('Additional standard modes, mobile acoustic impairments and rescue tools')
+test('Robot 72, Martin M2, Scottie S1/S2 and PD 120 VIS bytes, durations and clean round trips', () => {
+  const expectedVis = { robot72: 0x0c, martin2: 0x28, scottie1: 0x3c, scottie2: 0xb8, pd120: 0x5f }
+  for (const [modeId, wantByte] of Object.entries(expectedVis)) {
+    const m = SSTV_MODES[modeId], card = testCard(m.width, m.height)
+    const segs = sstvSegments(solid(m.width, m.height, [0, 0, 0]), modeId)
+    assert.equal(visByte(segs).byte, wantByte, `${modeId} VIS byte`)
+    const audio = encodeSstv(card, modeId, { sampleRate: 48000, lead: 0, tail: 0 })
+    assert.ok(Math.abs(audio.length / 48000 - modeDurationSeconds(m)) < 2 / 48000, `${modeId} duration`)
+    const res = receive(encodeSstv(card, modeId, { sampleRate: 48000 }), 48000, { chunk: 4096 })
+    const lim = modeId === 'robot72' || modeId === 'pd120' ? { luma: 3.5, rgb: 6.5 } : { luma: 2.5, rgb: 3 }
+    const e = expectImage(res, modeId, { card, luma: lim.luma, rgb: lim.rgb, label: modeId })
+    console.log(`      ${modeId} (${m.width}×${m.height}): ${fmt(e)}`)
+  }
+})
+test('sample rates 16000 Hz, 88200 Hz and 96000 Hz decode cleanly without ring-buffer wrap', () => {
+  for (const sr of [16000, 88200, 96000]) {
+    const res = receive(encodeSstv(cards.robot36, 'robot36', { sampleRate: sr }), sr, { chunk: 2048 })
+    expectImage(res, 'robot36', { luma: sr === 16000 ? 4.5 : 3, rgb: sr === 16000 ? 8 : 6, label: `${sr} Hz` })
+  }
+})
+test('mobile micro-speaker 2nd-harmonic distortion (HPF 1450 Hz + asymmetric saturation) still decodes', () => {
+  const sr = 48000
+  const K = Math.tan(Math.PI * 1450 / sr), nrm = 1 / (1 + Math.SQRT2 * K + K * K)
+  const b0 = nrm, a1 = 2 * (K * K - 1) * nrm, a2 = (1 - Math.SQRT2 * K + K * K) * nrm
+  const speakerDistort = x => {
+    const out = new Float32Array(x.length); let s1 = 0, s2 = 0
+    for (let i = 0; i < x.length; i++) {
+      const u = x[i], v = b0 * u + s1; s1 = -2 * b0 * u - a1 * v + s2; s2 = b0 * u - a2 * v
+      const d = 3.0 * v; out[i] = Math.tanh(d + 0.45 * d * d)
+    }
+    return out
+  }
+  for (const modeId of ['robot36', 'martin1']) {
+    const res = receive(speakerDistort(encodeSstv(cards[modeId], modeId, { sampleRate: sr })), sr, { chunk: 4096 })
+    const e = expectImage(res, modeId, { luma: 15, rgb: 24, label: `${modeId} 2nd harmonic` })
+    console.log(`      ${modeId} speaker H2: ${fmt(e)}`)
+  }
+})
+test('truncated leader (400 ms lost on mic/Bluetooth wakeup) and wakeTone preamble both decode', () => {
+  const sr = 48000
+  const full = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr, lead: 0 })
+  const cutLeader = full.subarray(Math.round(0.40 * sr))
+  expectImage(receive(cutLeader, sr, { chunk: 2048 }), 'robot36', { label: 'truncated leader' })
+  const withWake = encodeSstv(cards.martin1, 'martin1', { sampleRate: sr, lead: 0.15, wakeTone: 0.35 })
+  expectImage(receive(withWake, sr, { chunk: 4096 }), 'martin1', { label: 'wakeTone preamble' })
+})
+test('mid-image 10 ms audio dropout (buffer xrun) re-anchors and recovers the bottom of the frame', () => {
+  const sr = 48000, audio = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })
+  const at = Math.round((0.2 + HEADER_SECONDS + 80 * 0.15 + 0.05) * sr)
+  const drop = Math.round(0.010 * sr)
+  const glitched = concat(audio.subarray(0, at), audio.subarray(at + drop), new Float32Array(sr * 0.3))
+  const res = receive(glitched, sr, { chunk: 2048 })
+  const tail = errors(res.images[0], cards.robot36.data, 320, [110, 236])
+  assert.ok(tail.luma < 6, `tail luma after 10 ms xrun: ${tail.luma.toFixed(2)}`)
+})
+test('slow amplitude fading (±65 % envelope modulation at 12 dB SNR) keeps accurate SNR and image', () => {
+  const sr = 48000, clean = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })
+  const r = rng(29), s = sigmaFor(0.6, 12, sr), faded = new Float32Array(clean.length)
+  for (let i = 0; i < clean.length; i++) {
+    const env = 1 + 0.65 * Math.sin(2 * Math.PI * 0.9 * i / sr)
+    faded[i] = clean[i] * env + s * gauss(r)
+  }
+  const res = receive(faded, sr, { chunk: 4096 })
+  const end = res.events.find(e => e.type === 'end')
+  assert.ok(end.snrDb > 4, `faded SNR estimate collapsed to ${end.snrDb}`)
+  expectImage(res, 'robot36', { luma: 24, rgb: 36, label: 'fading' })
+})
+test('blind sync (VIS header completely missing) locks onto ongoing Robot 36 and Martin M1, never on noise', () => {
+  const sr = 48000
+  for (const [modeId, skipLines, checkFrom, checkTo] of [['robot36', 20, 0, 140], ['martin1', 12, 0, 180]]) {
+    const full = encodeSstv(cards[modeId], modeId, { sampleRate: sr, lead: 0 })
+    const mid = full.subarray(Math.round((HEADER_SECONDS + skipLines * SSTV_MODES[modeId].lineMs * 0.001 + 0.03) * sr))
+    const rx = new SstvReceiver(sr, { blindSync: true })
+    let start = null
+    for (let i = 0; i < mid.length; i += 4096) {
+      for (const e of rx.push(mid.subarray(i, i + 4096))) if (e.type === 'start') start = e
+    }
+    rx.finish()
+    assert.equal(start?.mode, modeId, `blind sync ${modeId}`)
+    assert.ok(rx.lineIndex >= checkTo - checkFrom + 20, `blind sync lines ${rx.lineIndex}`)
+  }
+  const r = rng(41), noise = new Float32Array(sr * 12).map(() => 0.3 * gauss(r))
+  const rxN = new SstvReceiver(sr, { blindSync: true })
+  const ev = [...rxN.push(noise), ...rxN.finish()]
+  assert.equal(ev.filter(e => e.type === 'start').length, 0, 'no false blind sync on pure noise')
+})
+test('redecodeSstvAudio rescues slanted VIS-less audio, reports unknown VIS, and AudioRingRecorder wraps cleanly', () => {
+  const sr = 48000
+  const slanted = encodeSstv(cards.robot36, 'robot36', { sampleRate: Math.round(sr * 1.0015), lead: 0 })
+  const noVis = slanted.subarray(Math.round((HEADER_SECONDS + 10 * 0.15) * sr * 1.0015))
+  const rescued = redecodeSstvAudio(noVis, sr, { modeId: 'robot36', slantPpm: 1500, lockSlant: true })
+  assert.equal(rescued.images.length, 1)
+  assert.equal(rescued.images[0].mode, 'robot36')
+  assert.ok(rescued.images[0].lines >= 200)
+
+  const unk = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr, vis: 0x2a, parity: 1 }).subarray(0, 3 * sr)
+  const unkRes = redecodeSstvAudio(unk, sr, { modeId: 'auto', blindSync: false })
+  assert.deepEqual(unkRes.unknownVis, [0x2a])
+
+  const ring = new AudioRingRecorder(100, 1) // capacity = 200 samples (minimum 2 s)
+  ring.push(Float32Array.from({ length: 150 }, (_, i) => i + 1))
+  ring.push(Float32Array.from({ length: 120 }, (_, i) => 151 + i))
+  const snap = ring.snapshot()
+  assert.equal(snap.length, 200)
+  assert.equal(snap[0], 71); assert.equal(snap[199], 270)
 })
 
 console.log(`\n${passed} SSTV assertions passed`)
