@@ -180,7 +180,10 @@ export function synthesizeSegments(segs, { sampleRate = 48000, amplitude = 0.6, 
     const t1 = t0 + g.s, end = t1 * sampleRate
     for (; s < end && s < out.length; s++) {
       let hz = g.hz
-      if (g.px) hz = g.px[Math.min(g.px.length - 1, Math.floor((s / sampleRate - t0) / g.s * g.px.length))]
+      // s / sampleRate can land a hair before t0 in floating point (Robot 36 at
+      // 48 kHz with the wake preamble does): index -1 is undefined, the phase
+      // turns NaN and every later sample is NaN, i.e. the whole picture is silent.
+      if (g.px) hz = g.px[clamp(Math.floor((s / sampleRate - t0) / g.s * g.px.length), 0, g.px.length - 1)]
       out[s] = amplitude * Math.sin(phase)
       phase += k * (hz + offsetHz); if (phase > 2 * Math.PI) phase -= 2 * Math.PI
     }

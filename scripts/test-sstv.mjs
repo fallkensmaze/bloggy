@@ -159,6 +159,16 @@ test('phase is continuous: no sample-to-sample jump larger than a 2300 Hz tone a
   const maxStep = 2 * Math.sin(Math.PI * 2300 / sr) + 1e-4
   for (let i = 1; i < a.length; i++) assert.ok(Math.abs(a[i] - a[i - 1]) <= maxStep, `jump at ${i}`)
 })
+// Robot 36 at 48 kHz with the 0.35 s wake preamble (the page defaults) used to
+// put a sample a hair before its scan segment: px[-1] made the phase NaN and
+// the whole picture went out as NaN, i.e. silence, while the header was fine.
+test('every mode, 44.1/48 kHz, with and without wake preamble: no NaN sample', () => {
+  for (const sr of [44100, 48000]) for (const wakeTone of [0, 0.35]) for (const m of Object.values(SSTV_MODES)) {
+    const a = encodeSstv(testCard(m.width, m.height), m.id, { sampleRate: sr, wakeTone })
+    const k = a.findIndex(v => !Number.isFinite(v))
+    assert.equal(k, -1, `${m.id} @ ${sr} Hz, wake ${wakeTone}: non-finite sample at ${(k / sr).toFixed(3)} s`)
+  }
+})
 test('Robot 36 colour matrices are inverse of each other on pure colours', () => {
   for (const c of PATCHES) yuvToRgb(...rgbToYuv(...c)).forEach((v, k) => assert.ok(Math.abs(v - c[k]) < 1.5, `${c} → ${v}`))
 })
