@@ -1232,6 +1232,134 @@ export function redecodeSstvAudio(samples, sampleRate, {
   return { images, unknownVis }
 }
 
+// Whole-recording slant estimate for the rescue panel. The live receiver
+// tracks the line period from a few recent sync edges; this looks at every
+// line at once, so a recording whose tracking failed can be straightened:
+//  1. FM discriminator sampled every ~0.1 ms, turned into a sync indicator
+//     (+1 below 1350 Hz, -1 above), tolerant of ±100 Hz of detuning.
+//  2. Sync contrast per bin: indicator over one sync length minus its two
+//     neighbours, so it peaks at the start of each 1200 Hz pulse.
+//  3. Segments of ~1.2 s: best sync phase modulo the nominal period.
+//  4. The longest run of consistent segments is fitted, sync time against
+//     line number, by trimmed least squares; the slope is the real period.
+// Returns { modeId, ppm, segments, lines, residualMs, fromSec, toSec, score }
+// or null when no clear sync train is found. `ppm` is what the receiver's
+// `slantPpm` option expects: the received period relative to nominal.
+const SLANT_LIMIT_PPM = 3000
+export function estimateSstvSlant(samples, sampleRate, { modeId = 'auto', startSec = 0 } = {}) {
+  const sr = sampleRate
+  const D = Math.max(1, Math.round(1e-4 * sr)), binS = D / sr
+  const i0 = clamp(Math.floor(startSec * sr), 0, samples.length)
+  const nb = Math.floor((samples.length - i0) / D)
+  if (nb < Math.round(3 / binS)) return null
+
+  // 1. Sync indicator per bin from two consecutive outputs of the complex FIR.
+  const h = sstvLowpass(sr, 1000, 1.5), taps = h.length
+  const bR = new Float64Array(taps * 2), bI = new Float64Array(taps * 2)
+  const w = 2 * Math.PI * MIX_HZ / sr, rc = Math.cos(w), rs = Math.sin(w), k = sr / (2 * Math.PI)
+  const ind = new Float32Array(nb)
+  let oc = 1, os = 0, bp = 0, hp = 0, hx = 0, pr = 0, pi = 0, pp = 0, lvl = 0
+  for (let n = 0; n < nb * D; n++) {
+    const x = samples[i0 + n], u = x - hx + 0.995 * hp; hx = x; hp = u // DC blocker
+    lvl += (u * u - lvl) * 2e-4
+    bp = bp === 0 ? taps - 1 : bp - 1
+    bR[bp] = bR[bp + taps] = u * oc; bI[bp] = bI[bp + taps] = -u * os
+    const c = oc * rc - os * rs; os = os * rc + oc * rs; oc = c
+    if ((n & 1023) === 1023) { const g = 1 / Math.hypot(oc, os); oc *= g; os *= g }
+    const m = n % D
+    if (m !== 0 && m !== 1 && D > 1) continue
+    let yr = 0, yi = 0
+    for (let j = 0; j < taps; j++) { yr += h[j] * bR[bp + j]; yi += h[j] * bI[bp + j] }
+    const p = yr * yr + yi * yi
+    if (m === 1 || D === 1) {
+      const floor = Math.max(1e-12, lvl * 1e-3)
+      if (p > floor && pp > floor) {
+        const f = Math.atan2(yi * pr - yr * pi, yr * pr + yi * pi) * k + MIX_HZ
+        ind[Math.floor(n / D)] = clamp((1350 - f) / 150, -1, 1)
+      }
+    }
+    pr = yr; pi = yi; pp = p
+  }
+  const cum = new Float64Array(nb + 1)
+  for (let b = 0; b < nb; b++) cum[b + 1] = cum[b] + ind[b]
+
+  const modes = modeId !== 'auto' && SSTV_MODES[modeId] ? [SSTV_MODES[modeId]] : Object.values(SSTV_MODES)
+  let best = null
+  for (const mode of modes) {
+    const r = slantForMode(mode, cum, nb, binS)
+    if (!r) continue
+    const rank = r.segments * r.score
+    if (!best || rank > best.rank) best = { ...r, rank }
+  }
+  if (!best) return null
+  const { rank, ...out } = best
+  return { ...out, fromSec: startSec + out.fromBin * binS, toSec: startSec + out.toBin * binS }
+}
+
+function slantForMode(mode, cum, nb, binS) {
+  const Pb = mode.lineMs * MS / binS, Sb = Math.max(2, Math.round(mode.syncMs * MS / binS))
+  const mean = (a, b) => (cum[b] - cum[a]) / (b - a)
+  const contrast = b => b < Sb || b + 2 * Sb > nb ? 0 : mean(b, b + Sb) - 0.5 * (mean(b - Sb, b) + mean(b + Sb, b + 2 * Sb))
+  const K = Math.max(3, Math.round(1.2 / (mode.lineMs * MS)))
+  const nPhase = Math.ceil(Pb)
+  const segs = []
+  for (let s0 = Sb; s0 + (K + 0.2) * Pb + 2 * Sb < nb; s0 += K * Pb) {
+    let top = -Infinity, bestP = 0
+    const sc = new Float64Array(nPhase)
+    for (let p = 0; p < nPhase; p++) {
+      let acc = 0
+      for (let l = 0; l < K; l++) acc += contrast(Math.round(s0 + p + l * Pb))
+      sc[p] = acc / K
+      if (sc[p] > top) { top = sc[p]; bestP = p }
+    }
+    if (top < 0.9) continue
+    // A second, equally strong sync half a line away means a shorter period
+    // (Robot 36 heard as Robot 72): this mode is not the one transmitted.
+    const half = sc[(bestP + Math.round(Pb / 2)) % nPhase]
+    if (half > 0.6 * top) continue
+    const a = sc[(bestP + nPhase - 1) % nPhase], c = sc[(bestP + 1) % nPhase], den = a - 2 * top + c
+    const frac = den < 0 ? clamp(0.5 * (a - c) / den, -0.5, 0.5) : 0
+    segs.push({ t: s0 + bestP + frac, score: top })
+  }
+  if (segs.length < 4) return null
+
+  // Longest run of segments whose sync positions agree within the slant range.
+  let runs = [], run = [segs[0]]
+  for (let i = 1; i < segs.length; i++) {
+    const last = run[run.length - 1], dt = segs[i].t - last.t, n = Math.round(dt / Pb)
+    const r = dt - n * Pb
+    if (n >= 1 && Math.abs(r) <= n * Pb * SLANT_LIMIT_PPM * 1e-6 + 2 * MS / binS) run.push(segs[i])
+    else { runs.push(run); run = [segs[i]] }
+  }
+  runs.push(run)
+  run = runs.reduce((a, b) => b.length > a.length ? b : a)
+  if (run.length < 4) return null
+
+  const xs = run.map(s => Math.round((s.t - run[0].t) / Pb)), ys = run.map(s => s.t)
+  let use = xs.map(() => true), slope = Pb, icpt = ys[0], rms = 0
+  for (let pass = 0; pass < 3; pass++) {
+    let n = 0, mx = 0, my = 0
+    for (let i = 0; i < xs.length; i++) if (use[i]) { n++; mx += xs[i]; my += ys[i] }
+    if (n < 4) return null
+    mx /= n; my /= n
+    let sxy = 0, sxx = 0
+    for (let i = 0; i < xs.length; i++) if (use[i]) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2 }
+    if (!(sxx > 0)) return null
+    slope = sxy / sxx; icpt = my - slope * mx
+    let ss = 0
+    for (let i = 0; i < xs.length; i++) if (use[i]) ss += (ys[i] - icpt - slope * xs[i]) ** 2
+    rms = Math.sqrt(ss / Math.max(1, n - 2))
+    const lim = Math.max(3 * rms, 0.5 * MS / binS)
+    use = xs.map((x, i) => Math.abs(ys[i] - icpt - slope * x) <= lim)
+  }
+  const kept = use.filter(Boolean).length, lines = xs[xs.length - 1] - xs[0]
+  if (kept < 4 || lines < 12) return null
+  const ppm = (slope / Pb - 1) * 1e6
+  if (Math.abs(ppm) > SLANT_LIMIT_PPM) return null
+  const score = run.reduce((a, s) => a + s.score, 0) / run.length
+  return { modeId: mode.id, ppm, segments: kept, lines, residualMs: rms * binS / MS, score, fromBin: run[0].t, toBin: run[run.length - 1].t }
+}
+
 // Circular PCM buffer kept strictly in local memory so a reception can be
 // re-decoded with manual slant/phase/offset/mode or exported as WAV.
 export class AudioRingRecorder {

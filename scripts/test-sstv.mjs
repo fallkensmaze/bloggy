@@ -10,7 +10,7 @@
 // against fixed reference values computed by hand, never by the decoder.
 
 import assert from 'node:assert/strict'
-import { AudioRingRecorder, HEADER_SECONDS, SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, modeDurationSeconds, pixelWindow, redecodeSstvAudio, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
+import { AudioRingRecorder, HEADER_SECONDS, SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, estimateSstvSlant, modeDurationSeconds, pixelWindow, redecodeSstvAudio, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
 
 let passed = 0
 const test = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`) }
@@ -620,6 +620,81 @@ test('redecodeSstvAudio rescues slanted VIS-less audio, reports unknown VIS, and
   const snap = ring.snapshot()
   assert.equal(snap.length, 200)
   assert.equal(snap[0], 71); assert.equal(snap[199], 270)
+})
+
+console.log('Automatic slant estimate (rescue)')
+// Two devices never share a sample clock. A recording stretched by a known
+// factor has a known line period, so the estimate is checked against the
+// stretch itself, never against the receiver. A picture with a vertical bar
+// then shows whether re-decoding with the estimate comes out straight.
+function stretchPpm(x, ppm) {
+  const k = 1 + ppm * 1e-6, n = Math.floor(x.length * k), o = new Float32Array(n)
+  for (let i = 0; i < n; i++) { const t = i / k, j = Math.floor(t), f = t - j; o[i] = (x[j] ?? 0) * (1 - f) + (x[j + 1] ?? 0) * f }
+  return o
+}
+function roomEcho(x) {
+  const o = Float32Array.from(x)
+  for (const [ms, g] of [[7, 0.5], [19, 0.35], [33, 0.2]]) { const d = Math.round(ms * 48); for (let i = d; i < x.length; i++) o[i] += g * x[i - d] }
+  return o
+}
+function barCard(W, H) {
+  const d = new Uint8ClampedArray(W * H * 4)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, v = x >= 60 && x < 72 ? 255 : 30
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255
+  }
+  return { width: W, height: H, data: d }
+}
+// Left edge of the bar (half-way crossing of green) averaged over a band of rows.
+function barEdge(rgba, W, y0, y1) {
+  let s = 0, n = 0
+  for (let y = y0; y < y1; y++) for (let x = 20; x < 150; x++) {
+    const a = rgba[(y * W + x - 1) * 4 + 1], b = rgba[(y * W + x) * 4 + 1]
+    if (a < 142 && b >= 142) { s += x - 1 + (142 - a) / (b - a); n++; break }
+  }
+  return n ? s / n : NaN
+}
+test('slant estimate within 5 ppm for every mode family, clean, noisy and with room echo', () => {
+  const sr = 48000
+  for (const id of ['robot36', 'martin1', 'scottie1', 'pd120']) {
+    const m = SSTV_MODES[id], base = encodeSstv(barCard(m.width, m.height), id, { sampleRate: sr, wakeTone: 0.35 })
+    for (const [ppm, cond] of [[-800, 'clean'], [450, 'noise'], [-300, 'echo'], [1500, 'echo']]) {
+      let a = stretchPpm(base, ppm)
+      if (cond === 'echo') a = roomEcho(a)
+      if (cond !== 'clean') a = addNoise(a, 0.15, 21)
+      const r = estimateSstvSlant(a, sr)
+      assert.ok(r, `${id} ${ppm} ppm ${cond}: no estimate`)
+      assert.equal(r.modeId, id, `${id} ${ppm} ppm ${cond}: mode`)
+      assert.ok(Math.abs(r.ppm - ppm) <= 5, `${id} ${ppm} ppm ${cond}: estimated ${r.ppm.toFixed(1)} ppm`)
+      assert.ok(r.lines >= 0.9 * m.scanLines, `${id} ${ppm} ppm ${cond}: only ${r.lines} lines used`)
+    }
+  }
+})
+test('re-decoding with the estimated slant is straight (bar drift under 1 px), also after 30 s of noise', () => {
+  const sr = 48000
+  for (const [id, ppm] of [['robot36', -1200], ['martin1', 900]]) {
+    const m = SSTV_MODES[id]
+    const lead = addNoise(new Float32Array(sr * 30), 0.05, 4)
+    const sig = stretchPpm(encodeSstv(barCard(m.width, m.height), id, { sampleRate: sr }), ppm)
+    const a = addNoise(concat(lead, sig), 0.05, 5)
+    const r = estimateSstvSlant(a, sr)
+    assert.ok(r && r.modeId === id && r.fromSec > 29, `${id}: estimate ${JSON.stringify(r)}`)
+    // What the page does: keep Automático, start 1.6 s before the measured picture, the pulses keep refining the phase.
+    const { images } = redecodeSstvAudio(a, sr, { startSec: Math.floor((r.fromSec - 1.6) / 0.2) * 0.2, slantPpm: Math.round(r.ppm) })
+    const img = images.find(i => i.mode === id)
+    assert.ok(img && img.lines === m.height, `${id}: complete picture`)
+    const top = barEdge(img.rgba, m.width, 8, 28), bottom = barEdge(img.rgba, m.width, m.height - 28, m.height - 8)
+    assert.ok(Math.abs(bottom - top) < 1, `${id} ${ppm} ppm: bar moved ${(bottom - top).toFixed(2)} px top to bottom`)
+    // Horizontal phase too: the bar starts at x = 60 (locking the slope from the VIS alone put it 2 px left).
+    assert.ok(Math.abs(top - 60) < 1.5, `${id}: bar at ${top.toFixed(2)} px instead of 60`)
+  }
+})
+test('slant estimate refuses noise, a steady tone and a short clip', () => {
+  const sr = 48000
+  assert.equal(estimateSstvSlant(addNoise(new Float32Array(sr * 40), 0.3, 8), sr), null)
+  const tone = new Float32Array(sr * 20); for (let i = 0; i < tone.length; i++) tone[i] = 0.5 * Math.sin(2 * Math.PI * 1200 * i / sr)
+  assert.equal(estimateSstvSlant(tone, sr), null)
+  assert.equal(estimateSstvSlant(new Float32Array(sr), sr), null)
 })
 
 console.log(`\n${passed} SSTV assertions passed`)

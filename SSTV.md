@@ -121,6 +121,24 @@ la decodificación de archivos, el rescate post-recepción y las pruebas de Node
   archivo abierto con `OfflineAudioContext` a 48 kHz) para ajustar **modo**,
   **instante de inicio**, **inclinación (*slant* en ppm)**, **fase horizontal
   (ms)** y **desintonía (Hz)**, o descargar el `.wav` recibido.
+- **Inclinación automática (`estimateSstvSlant`)**: el receptor en vivo sigue
+  el periodo con los últimos pulsos de sincronía; esta función mira la
+  grabación entera de una vez. Discriminador FM muestreado cada ~0,1 ms →
+  indicador de sincronía (+1 por debajo de 1350 Hz, −1 por encima, tolera
+  ±100 Hz de desintonía) → contraste de un pulso frente a sus vecinos → fase
+  óptima del pulso, módulo el periodo nominal, en tramos de ~1,2 s → ajuste
+  por mínimos cuadrados recortados de la posición de sincronía frente al
+  número de línea en la racha más larga de tramos coherentes. La pendiente es
+  el periodo real; su diferencia con el nominal, en ppm, es el `slantPpm` del
+  receptor. Con `Automático` prueba todos los modos y descarta el que tenga un
+  segundo pulso igual de fuerte a media línea (Robot 36 oído como Robot 72).
+  El botón del rescate rellena la inclinación, fija la pendiente
+  (sin `lockSlant`: los pulsos siguen afinando la fase; fijarla arrancaría solo desde el VIS, ~0,5 ms tarde y 2 px desplazada), adelanta el inicio a 1,6 s antes de la imagen medida y
+  re-decodifica. Es la misma idea que `CorrectSlant` de MMSSTV y la regresión
+  de QSSTV (reimplementada, no copiada: ambos son GPL). Error ≤ 5 ppm en las
+  pruebas con ±1500 ppm, ruido y eco de sala; devuelve `null` con ruido, un
+  tono fijo o menos de 12 líneas. No corrige saltos (pérdida de muestras):
+  usa solo la racha coherente más larga.
 
 ## Medidas en el banco de ruido y canal acústico (`npm run test:sstv`)
 

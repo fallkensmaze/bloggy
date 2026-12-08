@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserSstvReceiver, decodeSstvFile, playSamples, redecodeSstvAudioAsync } from '../utils/sstvBrowser'
-import { SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, modeDurationSeconds } from '../utils/sstvModem'
+import { SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, estimateSstvSlant, modeDurationSeconds } from '../utils/sstvModem'
 import '../styles/sstv.css'
 
 const SETTINGS_KEY = 'sstv_station_settings_v2'
@@ -15,7 +15,7 @@ const WF_MARKS = [
 const IDLE_LEVEL = { db: -100, bandDb: -100, freqHz: 0, clipping: false, state: 'idle', line: 0, mode: null, snrDb: null }
 const MODE_LIST = Object.values(SSTV_MODES)
 const STATE_LABELS = { idle: 'Esperando señal SSTV', vis: 'Leyendo cabecera VIS', image: 'Recibiendo imagen' }
-const DEFAULT_RESCUE = { modeId: 'auto', startSec: 0, slantPpm: 0, phaseMs: 0, offsetHz: 0, useManualOffset: false, lockSlant: false }
+const DEFAULT_RESCUE = { modeId: 'auto', startSec: 0, slantPpm: 0, phaseMs: 0, offsetHz: 0, useManualOffset: false, lockSlant: false, autoSlant: false }
 
 function snrText(db) {
   if (!Number.isFinite(db)) return '—'
@@ -305,25 +305,52 @@ export default function SstvStation() {
     } catch (e) { if (mounted.current) setError(e.message) } finally { if (mounted.current) setFileProgress(null) }
   }
 
-  async function runRedecode() {
+  async function runRedecode(params = rescue, prefix = '') {
     if (!recorded?.samples?.length) return
     setError(''); setNotice(''); setRedecoding(0)
     try {
       const res = await redecodeSstvAudioAsync(recorded.samples, recorded.sampleRate, {
-        modeId: rescue.modeId,
-        startSec: rescue.startSec,
-        slantPpm: rescue.slantPpm,
-        phaseMs: rescue.phaseMs,
-        offsetHz: rescue.useManualOffset ? rescue.offsetHz : null,
-        lockSlant: rescue.lockSlant || rescue.slantPpm !== 0,
+        modeId: params.modeId,
+        startSec: params.startSec,
+        slantPpm: params.slantPpm,
+        phaseMs: params.phaseMs,
+        offsetHz: params.useManualOffset ? params.offsetHz : null,
+        // A measured slant only corrects the nominal period: syncs keep refining the
+        // phase. Locking would start from the VIS alone, about 0.5 ms late.
+        lockSlant: params.autoSlant ? false : params.lockSlant || params.slantPpm !== 0,
         blindSync: true,
         onProgress: p => { if (mounted.current) setRedecoding(p) }
       })
       if (!mounted.current) return
       const shown = presentDecodedImages(res.images, `rescate (${recorded.label})`)
-      setNotice(shown ? `Re-decodificación completada: ${shown} imagen${shown === 1 ? '' : 'es'} recuperada${shown === 1 ? '' : 's'}.`
-        : 'No se encontró cabecera ni sincronía con esos parámetros: selecciona un Modo concreto en vez de Automático para forzar la decodificación.')
+      setNotice(prefix + (shown ? `Re-decodificación completada: ${shown} imagen${shown === 1 ? '' : 'es'} recuperada${shown === 1 ? '' : 's'}.`
+        : 'No se encontró cabecera ni sincronía con esos parámetros: selecciona un Modo concreto en vez de Automático para forzar la decodificación.'))
     } catch (e) { if (mounted.current) setError(e.message) } finally { if (mounted.current) setRedecoding(null) }
+  }
+
+  // Measures the real line period over every sync pulse of the recording,
+  // fills the slant (and the mode, if it was automatic) and re-decodes.
+  async function autoSlant() {
+    if (!recorded?.samples?.length) return
+    setError(''); setNotice(''); setRedecoding(0)
+    await new Promise(resolve => setTimeout(resolve, 30)) // let the button show it is working
+    let est = null
+    try { est = estimateSstvSlant(recorded.samples, recorded.sampleRate, { modeId: rescue.modeId, startSec: rescue.startSec }) }
+    catch (e) { if (mounted.current) { setError(e.message); setRedecoding(null) } return }
+    if (!mounted.current) return
+    if (!est) {
+      setRedecoding(null)
+      setNotice('No se ha encontrado un tren de pulsos de sincronía claro para medir la inclinación. Prueba a elegir el modo o a mover «Inicio en el audio» al principio de la imagen.')
+      return
+    }
+    const ppm = Math.round(est.ppm)
+    // Keep the chosen mode (Automático still reads the VIS) but start just before
+    // the measured picture, so a long microphone buffer does not force-start on silence.
+    const startSec = Math.max(rescue.startSec, Math.floor((est.fromSec - 1.6) / 0.2) * 0.2)
+    const next = { ...rescue, startSec, slantPpm: ppm, lockSlant: false, autoSlant: true }
+    setRescue(next)
+    const prefix = `Inclinación medida: ${ppm > 0 ? '+' : ''}${ppm} ppm en ${SSTV_MODES[est.modeId].name}, con ${est.lines} líneas entre ${est.fromSec.toFixed(1)} y ${est.toSec.toFixed(1)} s (dispersión ${est.residualMs.toFixed(2)} ms). `
+    await runRedecode(next, prefix)
   }
 
   function downloadRecordedWav() {
@@ -497,7 +524,7 @@ export default function SstvStation() {
           </label>
           <label><span className="sstv-label-row"><span>Inclinación (slant)</span><span className="sstv-val">{rescue.slantPpm > 0 ? '+' : ''}{rescue.slantPpm} ppm</span></span>
             <input type="range" min={-3000} max={3000} step={10} value={rescue.slantPpm}
-              onChange={e => setRescue(r => ({ ...r, slantPpm: Number(e.target.value) }))} />
+              onChange={e => setRescue(r => ({ ...r, slantPpm: Number(e.target.value), autoSlant: false }))} />
           </label>
           <label><span className="sstv-label-row"><span>Fase horizontal</span><span className="sstv-val">{rescue.phaseMs > 0 ? '+' : ''}{rescue.phaseMs.toFixed(1)} ms</span></span>
             <input type="range" min={-maxPhaseMs} max={maxPhaseMs} step={0.5} value={Math.max(-maxPhaseMs, Math.min(maxPhaseMs, rescue.phaseMs))}
@@ -509,7 +536,10 @@ export default function SstvStation() {
           </label>
           <div className="sstv-actions" style={{ marginTop: '.2rem' }}>
             <label className="sstv-check"><input type="checkbox" checked={rescue.useManualOffset} onChange={e => setRescue(r => ({ ...r, useManualOffset: e.target.checked }))} /> Fijar desintonía</label>
-            <button type="button" className="sstv-primary" disabled={redecoding !== null} onClick={runRedecode}>
+            <button type="button" disabled={redecoding !== null} onClick={autoSlant} title="Mide el periodo real de línea con todos los pulsos de sincronía de la grabación y re-decodifica con esa inclinación">
+              <i className="bi bi-magic" /> Inclinación automática
+            </button>
+            <button type="button" className="sstv-primary" disabled={redecoding !== null} onClick={() => runRedecode()}>
               <i className="bi bi-arrow-repeat" /> {redecoding === null ? 'Re-decodificar' : `Procesando ${(redecoding * 100).toFixed(0)} %`}
             </button>
           </div>
