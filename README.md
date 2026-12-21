@@ -125,5 +125,5 @@ de Firestore por separado y revisar las limitaciones del hosting estático.
 
 Proyecto personal de Física Médica.
 
-<!-- Prueba de acceso de Gertru (2026-11-15): sin efecto en la web. -->
+<!-- Prueba de acceso de Gertru (2026-12-21): sin efecto en la web. -->
 
