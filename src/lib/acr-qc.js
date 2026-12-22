@@ -1,4 +1,5 @@
 import dicomParser from 'dicom-parser';
+import { measureAcrMediumPlate } from '../utils/acrGridPlate.js';
 import { assertNativeTransferSyntax, isLittleEndian, readUnsignedPixel, normalizeStoredPixel, resolveFrameCount } from '../utils/dicomPixels.js';
 import { ACR_METHOD_VERSION, validateAcrImage, canonicalizeAcrImage, validateAcrStack, validateAcrBatch, scoreAcrProtocol, summarizeAcrResults, thicknessVerdict, positionVerdict, visualAcrResults } from '../utils/acrQcValidation.js';
 import { measureAcrPiu, proposedNotchMask, measureAcrGhosting } from '../utils/acrQcRois.js';
@@ -169,7 +170,8 @@ export function buildExcelExportRows({results = state.results, analysis = state.
     'estado_global',
     'tests_pendientes',
     'metodo',
-    'res_h_mm', 'res_v_mm', 'lcd_total', 'artefactos', 'medidas_revisadas', 'categoria_campo_t'
+    'res_h_mm', 'res_v_mm', 'lcd_total', 'artefactos', 'medidas_revisadas', 'categoria_campo_t',
+    'pellet_u_mm', 'pellet_paso_x_mm', 'pellet_paso_y_mm', 'pellet_ortogonalidad_deg'
   ];
 
   const rows = [header];
@@ -211,7 +213,7 @@ export function buildExcelExportRows({results = state.results, analysis = state.
       namePartSets: [['elipt'], ['borde', 'slice', '5']]
     });
     const pellet = findSeriesResult(tests, {
-      namePartSets: [['perdigones'], ['distorsi', 'matriz']]
+      namePartSets: [['orificios']]
     });
 
     rows.push([
@@ -253,7 +255,11 @@ export function buildExcelExportRows({results = state.results, analysis = state.
       tests.find(r => r.exportKey === 'lcd_visual')?.exportData?.total,
       tests.find(r => r.exportKey === 'artifacts_visual')?.pass,
       tests.find(r => r.exportKey === 'measurement_review')?.pass,
-      fieldStrength === 0.5 ? '<1.5' : fieldStrength === 1.5 ? '1.5–<3' : '3'
+      fieldStrength === 0.5 ? '<1.5' : fieldStrength === 1.5 ? '1.5–<3' : '3',
+      pellet?.exportData?.uncertaintyMm,
+      pellet?.exportData?.pitchXMm,
+      pellet?.exportData?.pitchYMm,
+      pellet?.exportData?.shearDeg
     ]);
   }
 
@@ -3622,485 +3628,51 @@ function testPhantomEllipseFit(img, sliceLabel = 'slice 5', expectedDiameterMm =
   };
 }
 
-function testPelletGridDistortion(img, sliceLabel = 'slice 5') {
-  const mask = createPhantomMask(img);
-  const geom = phantomGeometry(mask, img);
-
-  const psY = img.pixelSpacing[0];
-  const psX = img.pixelSpacing[1];
-  const ps = (psX + psY) / 2;
-
-  const pitchMm = 40.0;
-  const tolMm = 1.0;
-
-  const roiHalfW = Math.round(55 / psX);
-  const roiHalfH = Math.round(55 / psY);
-  const roiCx = geom.cx;
-  const roiCy = geom.cy;
-
-  const x0 = Math.max(0, Math.floor(roiCx - roiHalfW));
-  const x1 = Math.min(img.cols - 1, Math.ceil(roiCx + roiHalfW));
-  const y0 = Math.max(0, Math.floor(roiCy - roiHalfH));
-  const y1 = Math.min(img.rows - 1, Math.ceil(roiCy + roiHalfH));
-
-  const innerRpx = 2.5 / ps;
-  const ringInRpx = 4.0 / ps;
-  const ringOutRpx = 7.0 / ps;
-
-  const innerOffsets = buildDiskOffsets(innerRpx);
-  const outerOffsets = buildDiskOffsets(ringOutRpx);
-  const ringOffsets = outerOffsets.filter(([dx, dy]) => {
-    const r2 = dx * dx + dy * dy;
-    return r2 >= ringInRpx * ringInRpx && r2 <= ringOutRpx * ringOutRpx;
-  });
-
-  const response = new Float32Array(img.rows * img.cols);
-  const polarity = new Int8Array(img.rows * img.cols);
-
-  function localContrastAt(x, y) {
-    let sIn = 0;
-    let nIn = 0;
-    let sRing = 0;
-    let nRing = 0;
-    let ringInside = 0;
-
-    for (const [dx, dy] of innerOffsets) {
-      const xx = x + dx;
-      const yy = y + dy;
-      if (xx < 0 || xx >= img.cols || yy < 0 || yy >= img.rows) continue;
-      sIn += img.data[yy * img.cols + xx];
-      nIn++;
-    }
-
-    for (const [dx, dy] of ringOffsets) {
-      const xx = x + dx;
-      const yy = y + dy;
-      if (xx < 0 || xx >= img.cols || yy < 0 || yy >= img.rows) continue;
-      const idx = yy * img.cols + xx;
-      sRing += img.data[idx];
-      nRing++;
-      if (mask[idx]) ringInside++;
-    }
-
-    if (nIn < 0.8 * innerOffsets.length) return null;
-    if (nRing < 0.8 * ringOffsets.length) return null;
-    if (ringInside < 0.7 * nRing) return null;
-
-    const meanIn = sIn / nIn;
-    const meanRing = sRing / nRing;
-    return {
-      score: Math.abs(meanIn - meanRing),
-      pol: meanIn >= meanRing ? 1 : -1
-    };
-  }
-
-  const responseVals = [];
-  const margin = Math.ceil(ringOutRpx) + 2;
-
-  for (let y = Math.max(y0 + margin, 1); y <= Math.min(y1 - margin, img.rows - 2); y++) {
-    for (let x = Math.max(x0 + margin, 1); x <= Math.min(x1 - margin, img.cols - 2); x++) {
-      const idx = y * img.cols + x;
-      if (!mask[idx]) continue;
-      const lc = localContrastAt(x, y);
-      if (!lc) continue;
-      response[idx] = lc.score;
-      polarity[idx] = lc.pol;
-      responseVals.push(lc.score);
-    }
-  }
-
-  if (responseVals.length < 50) {
-    return {
-      name: `Distorsión por matriz de perdigones — ${sliceLabel}`,
-      pass: false,
-      error: true,
-      message: 'No se ha podido construir un mapa de contraste local útil en la ROI central.'
-    };
-  }
-
-  let meanResp = 0;
-  for (const v of responseVals) meanResp += v;
-  meanResp /= responseVals.length;
-
-  let varResp = 0;
-  for (const v of responseVals) {
-    const d = v - meanResp;
-    varResp += d * d;
-  }
-  const stdResp = Math.sqrt(varResp / responseVals.length);
-
-  function collectRawPeaks(threshold) {
-    const out = [];
-    for (let y = Math.max(y0 + margin, 1); y <= Math.min(y1 - margin, img.rows - 2); y++) {
-      for (let x = Math.max(x0 + margin, 1); x <= Math.min(x1 - margin, img.cols - 2); x++) {
-        const idx = y * img.cols + x;
-        const v = response[idx];
-        if (v < threshold) continue;
-
-        let isMax = true;
-        for (let yy = y - 1; yy <= y + 1 && isMax; yy++) {
-          for (let xx = x - 1; xx <= x + 1; xx++) {
-            if (xx === x && yy === y) continue;
-            if (response[yy * img.cols + xx] > v) {
-              isMax = false;
-              break;
-            }
-          }
-        }
-
-        if (isMax) {
-          out.push({ x, y, score: v, pol: polarity[idx] });
-        }
-      }
-    }
-    out.sort((a, b) => b.score - a.score);
-    return out;
-  }
-
-  let rawPeaks = collectRawPeaks(meanResp + 1.25 * stdResp);
-  if (rawPeaks.length < 9) rawPeaks = collectRawPeaks(meanResp + 0.75 * stdResp);
-  if (rawPeaks.length < 9) rawPeaks = collectRawPeaks(meanResp + 0.35 * stdResp);
-
-  const minSepPx = 8.0 / ps;
-  const candidates = [];
-
-  function refinePeak(px, py) {
-    let sw = 0;
-    let sx = 0;
-    let sy = 0;
-    let sp = 0;
-    for (let y = py - 2; y <= py + 2; y++) {
-      if (y < 0 || y >= img.rows) continue;
-      for (let x = px - 2; x <= px + 2; x++) {
-        if (x < 0 || x >= img.cols) continue;
-        const w = Math.max(response[y * img.cols + x], 0);
-        if (w <= 0) continue;
-        sw += w;
-        sx += w * x;
-        sy += w * y;
-        sp += w * polarity[y * img.cols + x];
-      }
-    }
-    return {
-      cx: sw > 0 ? sx / sw : px,
-      cy: sw > 0 ? sy / sw : py,
-      score: response[py * img.cols + px],
-      pol: sp >= 0 ? 1 : -1
-    };
-  }
-
-  for (const p of rawPeaks) {
-    let tooClose = false;
-    for (const c of candidates) {
-      const dx = p.x - c.cx;
-      const dy = p.y - c.cy;
-      if (Math.hypot(dx, dy) < minSepPx) {
-        tooClose = true;
-        break;
-      }
-    }
-    if (tooClose) continue;
-    candidates.push(refinePeak(p.x, p.y));
-    if (candidates.length >= 24) break;
-  }
-
-  if (candidates.length < 7) {
-    return {
-      name: `Distorsión por matriz de perdigones — ${sliceLabel}`,
-      pass: false,
-      error: true,
-      message: `No se han detectado suficientes picos candidatos (${candidates.length}).`
-    };
-  }
-
-  const centerCandidates = [...candidates]
-    .sort((a, b) => {
-      const da = (a.cx - roiCx) * (a.cx - roiCx) + (a.cy - roiCy) * (a.cy - roiCy);
-      const db = (b.cx - roiCx) * (b.cx - roiCx) + (b.cy - roiCy) * (b.cy - roiCy);
-      return da - db;
-    })
-    .slice(0, Math.min(8, candidates.length));
-
-  const nodeDefs = [
-    { key: 'TL', i: -1, j: -1 },
-    { key: 'TC', i: 0, j: -1 },
-    { key: 'TR', i: 1, j: -1 },
-    { key: 'CL', i: -1, j: 0 },
-    { key: 'CC', i: 0, j: 0 },
-    { key: 'CR', i: 1, j: 0 },
-    { key: 'BL', i: -1, j: 1 },
-    { key: 'BC', i: 0, j: 1 },
-    { key: 'BR', i: 1, j: 1 }
-  ];
-
-  function normalizeVec(vx, vy) {
-    const n = Math.hypot(vx, vy);
-    if (n === 0) return null;
-    return [vx / n, vy / n];
-  }
-
-  function fitHypothesis(center, ux, uy, vx, vy, orthoErrDeg, d1, d2) {
-    const assigned = [];
-    const used = new Set();
-    const gateMm = 10.0;
-
-    for (const node of nodeDefs) {
-      const offXm = node.i * pitchMm * ux + node.j * pitchMm * vx;
-      const offYm = node.i * pitchMm * uy + node.j * pitchMm * vy;
-      const xIdeal = center.cx + offXm / psX;
-      const yIdeal = center.cy + offYm / psY;
-
-      if (node.key === 'CC') {
-        assigned.push({
-          ...node,
-          c: center,
-          xIdeal,
-          yIdeal,
-          observedX: center.cx,
-          observedY: center.cy,
-          dxMm: 0,
-          dyMm: 0,
-          distMm: 0
-        });
-        used.add(center);
-        continue;
-      }
-
-      let best = null;
-      for (const c of candidates) {
-        if (used.has(c)) continue;
-        const dxMm = (c.cx - xIdeal) * psX;
-        const dyMm = (c.cy - yIdeal) * psY;
-        const distMm = Math.hypot(dxMm, dyMm);
-        if (!best || distMm < best.distMm) {
-          best = {
-            c,
-            observedX: c.cx,
-            observedY: c.cy,
-            dxMm,
-            dyMm,
-            distMm,
-            xIdeal,
-            yIdeal
-          };
-        }
-      }
-
-      if (best && best.distMm <= gateMm) {
-        assigned.push({ ...node, ...best });
-        used.add(best.c);
-      } else {
-        assigned.push({
-          ...node,
-          c: null,
-          xIdeal,
-          yIdeal,
-          observedX: null,
-          observedY: null,
-          dxMm: null,
-          dyMm: null,
-          distMm: null
-        });
-      }
-    }
-
-    const valid = assigned.filter(a => a.c);
-    const validNonCenter = assigned.filter(a => a.c && a.key !== 'CC');
-    const matched = valid.length;
-    const missing = 9 - matched;
-    if (validNonCenter.length === 0) return null;
-
-    const maxErr = Math.max(...validNonCenter.map(a => a.distMm));
-    const rmsErr = Math.sqrt(validNonCenter.reduce((s, a) => s + a.distMm * a.distMm, 0) / validNonCenter.length);
-
-    const pitchPenalty = Math.abs(d1 - pitchMm) + Math.abs(d2 - pitchMm);
-    const score = matched * 100 - missing * 60 - rmsErr * 12 - maxErr * 6 - orthoErrDeg * 2 - pitchPenalty;
-
-    return {
-      center,
-      ux,
-      uy,
-      vx,
-      vy,
-      theta: Math.atan2(uy, ux),
-      orthoErrDeg,
-      assigned,
-      matched,
-      missing,
-      maxErr,
-      rmsErr,
-      score
-    };
-  }
-
-  let bestHyp = null;
-
-  for (const center of centerCandidates) {
-    const neigh = candidates
-      .filter(c => c !== center)
-      .map(c => {
-        const dxMm = (c.cx - center.cx) * psX;
-        const dyMm = (c.cy - center.cy) * psY;
-        const dMm = Math.hypot(dxMm, dyMm);
-        return { c, dxMm, dyMm, dMm };
-      })
-      .filter(v => v.dMm >= 25 && v.dMm <= 65)
-      .sort((a, b) => Math.abs(a.dMm - pitchMm) - Math.abs(b.dMm - pitchMm))
-      .slice(0, 12);
-
-    for (let i = 0; i < neigh.length; i++) {
-      for (let j = i + 1; j < neigh.length; j++) {
-        const n1 = neigh[i];
-        const n2 = neigh[j];
-
-        const u0 = normalizeVec(n1.dxMm, n1.dyMm);
-        const w0 = normalizeVec(n2.dxMm, n2.dyMm);
-        if (!u0 || !w0) continue;
-
-        const dot0 = u0[0] * w0[0] + u0[1] * w0[1];
-        const angDeg = Math.acos(Math.min(1, Math.abs(dot0))) * 180 / Math.PI;
-        const orthoErrDeg = Math.abs(90 - angDeg);
-
-        if (orthoErrDeg > 20) continue;
-        if (Math.abs(n1.dMm - pitchMm) > 18) continue;
-        if (Math.abs(n2.dMm - pitchMm) > 18) continue;
-
-        let ux = u0[0];
-        let uy = u0[1];
-        const proj = w0[0] * ux + w0[1] * uy;
-        let vx = w0[0] - proj * ux;
-        let vy = w0[1] - proj * uy;
-        const vn = Math.hypot(vx, vy);
-        if (vn < 0.25) continue;
-        vx /= vn;
-        vy /= vn;
-
-        if (Math.abs(vx) > Math.abs(ux)) {
-          const tux = ux;
-          const tuy = uy;
-          ux = vx;
-          uy = vy;
-          vx = tux;
-          vy = tuy;
-        }
-
-        if (ux < 0) {
-          ux = -ux;
-          uy = -uy;
-        }
-        if (vy < 0) {
-          vx = -vx;
-          vy = -vy;
-        }
-
-        const hyp = fitHypothesis(center, ux, uy, vx, vy, orthoErrDeg, n1.dMm, n2.dMm);
-        if (!hyp) continue;
-
-        if (!bestHyp || hyp.score > bestHyp.score || (hyp.score === bestHyp.score && hyp.rmsErr < bestHyp.rmsErr)) {
-          bestHyp = hyp;
-        }
-      }
-    }
-  }
-
-  if (!bestHyp) {
-    return {
-      name: `Distorsión por matriz de perdigones — ${sliceLabel}`,
-      pass: false,
-      error: true,
-      message: 'No se ha podido ajustar una rejilla 3×3 estable a los candidatos detectados.'
-    };
-  }
-
-  if (bestHyp.matched < 8) {
-    return {
-      name: `Distorsión por matriz de perdigones — ${sliceLabel}`,
-      pass: false,
-      error: true,
-      message: `La mejor hipótesis de rejilla solo ha asignado ${bestHyp.matched}/9 nodos.`
-    };
-  }
-
-  const valid = bestHyp.assigned.filter(a => a.c && a.key !== 'CC');
-  const card = valid.filter(a => ['TC', 'CL', 'CR', 'BC'].includes(a.key));
-  const diag = valid.filter(a => ['TL', 'TR', 'BL', 'BR'].includes(a.key));
-
-  const meanCard = card.length ? card.reduce((s, a) => s + a.distMm, 0) / card.length : 0;
-  const meanDiag = diag.length ? diag.reduce((s, a) => s + a.distMm, 0) / diag.length : 0;
-
-  let polSum = 0;
-  for (const c of candidates.slice(0, Math.min(9, candidates.length))) polSum += c.pol;
-  const modeUsed = polSum > 2 ? 'Brillante' : (polSum < -2 ? 'Oscuro' : 'Mixto');
-  const pass = bestHyp.maxErr < tolMm;
+export function testPelletGridDistortion(img, sliceLabel = 'slice 5') {
+  const name = `Distorsión por placa de 9 orificios — ${sliceLabel}`;
+  const r = measureAcrMediumPlate(img);
+  if (!r.evaluable) return { name, pass: false, error: true, message: r.message, img };
 
   const labelMap = {
-    TL: 'Esquina sup-izq',
-    TC: 'Arriba',
-    TR: 'Esquina sup-der',
-    CL: 'Izquierda',
-    CC: 'Centro',
-    CR: 'Derecha',
-    BL: 'Esquina inf-izq',
-    BC: 'Abajo',
-    BR: 'Esquina inf-der'
+    TL: 'Esquina sup-izq', TC: 'Arriba', TR: 'Esquina sup-der',
+    CL: 'Izquierda', CC: 'Centro', CR: 'Derecha',
+    BL: 'Esquina inf-izq', BC: 'Abajo', BR: 'Esquina inf-der'
   };
-
+  const pass = r.state !== 'fuera';
   const metrics = {
-    'Modo detectado': modeUsed,
-    'Detectados': `${bestHyp.matched}/9`,
-    'Error máx.': `${bestHyp.maxErr.toFixed(2)} mm`,
-    'Error RMS': `${bestHyp.rmsErr.toFixed(2)} mm`,
-    'Media cardinales': `${meanCard.toFixed(2)} mm`,
-    'Media esquinas': `${meanDiag.toFixed(2)} mm`,
+    'Detectados': '9/9',
+    'Error máx.': `${r.max.toFixed(2)} ± ${r.U.toFixed(2)} mm (${labelMap[r.worst]})`,
+    'Error RMS': `${r.rms.toFixed(2)} mm`,
     'Tolerancia': '< 1.0 mm',
-    'Rotación rejilla': `${(bestHyp.theta * 180 / Math.PI).toFixed(2)} °`
+    'Rotación rejilla': `${r.thetaDeg.toFixed(2)} °`,
+    'Paso X': `${r.affine.pitchX.toFixed(2)} mm`,
+    'Paso Y': `${r.affine.pitchY.toFixed(2)} mm`,
+    'Desviación de ortogonalidad': `${r.affine.shearDeg.toFixed(2)} °`,
+    'Residuo no lineal máx.': `${r.affine.maxNonlinear.toFixed(2)} mm`
   };
-
-  for (const a of bestHyp.assigned) {
-    if (a.key === 'CC') continue;
-    metrics[labelMap[a.key]] = a.distMm === null ? 'No detectado' : `${a.distMm.toFixed(2)} mm`;
-  }
+  for (const n of r.nodes) metrics[labelMap[n.key]] = `${n.d.toFixed(2)} mm`;
 
   return {
-    name: `Distorsión por matriz de perdigones — ${sliceLabel}`,
+    name,
     pass,
-    warn: pass && bestHyp.maxErr >= 0.8,
+    warn: pass && (r.state === 'dudoso' || r.max >= 0.8),
     metrics,
+    exportData: {
+      maxErrMm: r.max, rmsErrMm: r.rms, detectedCount: 9, uncertaintyMm: r.U,
+      pitchXMm: r.affine.pitchX, pitchYMm: r.affine.pitchY, shearDeg: r.affine.shearDeg
+    },
     overlay: (ctx) => {
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-
-      const byKey = Object.fromEntries(bestHyp.assigned.map(a => [a.key, a]));
-      const link = (k1, k2) => {
-        if (!byKey[k1] || !byKey[k2]) return;
-        drawLine(ctx, byKey[k1].xIdeal, byKey[k1].yIdeal, byKey[k2].xIdeal, byKey[k2].yIdeal, 'rgba(231,76,60,0.55)', 1);
-      };
-
-      for (const a of bestHyp.assigned) {
-        drawCircle(ctx, a.xIdeal, a.yIdeal, 3, '#e74c3c', 1.5);
+      const byKey = Object.fromEntries(r.nodes.map(n => [n.key, n]));
+      const lines = ['TL-TR', 'CL-CR', 'BL-BR', 'TL-BL', 'TC-BC', 'TR-BR'];
+      for (const line of lines) {
+        const [p, q] = line.split('-').map(k => byKey[k]);
+        drawLine(ctx, p.xIdeal, p.yIdeal, q.xIdeal, q.yIdeal, 'rgba(231,76,60,0.55)', 1);
       }
-
-      link('TL', 'TC');
-      link('TC', 'TR');
-      link('CL', 'CC');
-      link('CC', 'CR');
-      link('BL', 'BC');
-      link('BC', 'BR');
-      link('TL', 'CL');
-      link('CL', 'BL');
-      link('TC', 'CC');
-      link('CC', 'BC');
-      link('TR', 'CR');
-      link('CR', 'BR');
-
-      for (const a of bestHyp.assigned) {
-        if (!a.c) continue;
-        drawCircle(ctx, a.observedX, a.observedY, 3.5, '#2ecc71', 1.8);
-        drawLine(ctx, a.xIdeal, a.yIdeal, a.observedX, a.observedY, '#f1c40f', 1.5);
+      for (const n of r.nodes) {
+        drawCircle(ctx, n.xIdeal, n.yIdeal, 3, '#e74c3c', 1.5);
+        drawCircle(ctx, n.x, n.y, 3.5, '#2ecc71', 1.8);
+        drawLine(ctx, n.xIdeal, n.yIdeal, n.x, n.y, '#f1c40f', 1.5);
       }
-
-      drawCross(ctx, bestHyp.center.cx, bestHyp.center.cy, 5, '#3498db');
     },
     img
   };
@@ -4777,10 +4349,11 @@ function runTestsForSeries(seriesLabel, axial, sagittal, fieldStrength, includeS
   }
 
   try {
-    results.push({...testPelletGridDistortion(axial[4], 'slice 5'), complementary:true, message:'Criterio local: rejilla de paso 40 mm, error <1 mm; confirmar el modelo de inserto. No determina el estado ACR.'});
-    log(`  ${prefix} ✓ Distorsión por matriz de perdigones slice 5`);
+    const plate = testPelletGridDistortion(axial[4], 'slice 5');
+    results.push({...plate, complementary:true, message:[plate.message, 'Criterio local: rejilla de paso 40 mm, error <1 mm. No determina el estado ACR.'].filter(Boolean).join(' ')});
+    log(`  ${prefix} ✓ Distorsión por placa de 9 orificios slice 5`);
   } catch (e) {
-    results.push({ name: 'Distorsión por matriz de perdigones — slice 5', complementary:true, pass: false, error: true, message: e.message });
+    results.push({ name: 'Distorsión por placa de 9 orificios — slice 5', complementary:true, pass: false, error: true, message: e.message });
   }
 
   try {

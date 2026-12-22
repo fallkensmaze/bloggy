@@ -1,6 +1,6 @@
 # ACR Medium: alcance y método
 
-Versión del método: `medium-2026.09.25`. Este módulo evalúa las series ACR T1 y T2
+Versión del método: `medium-2026.12.22`. Este módulo evalúa las series ACR T1 y T2
 y la longitud del localizador sagital del maniquí Medium. No representa el proceso
 completo de acreditación: faltan las series clínicas del centro y la evaluación
 de imágenes clínicas. Tampoco implementa las vías de evaluación alternativa con
@@ -71,9 +71,18 @@ de una relación 4:1 y se alargan si el espacio disponible lo exige. La separaci
 de 3 mm es una elección del programa. Si no caben o contienen padding, la
 prueba no es evaluable. No se reduce silenciosamente su área.
 
-El ajuste elíptico, la rejilla de perdigones con paso supuesto de 40 mm y límite
-local < 1 mm, y geometría/PSG de T2 son medidas complementarias. Se muestran
+El ajuste elíptico, la placa de 9 orificios del corte 5 con paso supuesto de 40 mm
+y límite local < 1 mm, y geometría/PSG de T2 son medidas complementarias. Se muestran
 y exportan, pero no determinan la conclusión de las pruebas ACR.
+
+La placa se mide en `src/utils/acrGridPlate.js`: exige los 9 orificios brillantes
+(si falta uno, «no evaluable»), localiza cada centro con un ajuste gaussiano sobre
+la imagen original y ajusta la rejilla ideal por mínimos cuadrados con traslación y
+rotación, sin escala. «Dudoso» (aviso) cuando el máximo más la incertidumbre de
+localización alcanza 1 mm; esa incertidumbre no incluye la tolerancia de la placa.
+Se informan pasos X/Y y ortogonalidad. Mide la distorsión que queda tras la
+corrección del equipo y no sustituye a los diámetros. Los valores `pellet_*` no son
+comparables con los de la versión 2026.09.25.
 
 ## Revisión, estados e informes
 

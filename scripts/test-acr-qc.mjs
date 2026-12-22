@@ -5,6 +5,7 @@ import {
   parseDataSet,
   testPIU,
   testGhosting,
+  testPelletGridDistortion,
   buildExcelExportRows,
 } from "../src/lib/acr-qc.js";
 import {
@@ -378,5 +379,45 @@ await test("Exports use the supplied run snapshot and include pending/global sta
   assert.equal(rows[1][rows[0].indexOf("piu_pct")], 95);
   assert.equal(rows[1][rows[0].indexOf("campo_t")], 2);
   assert.equal(rows[1][rows[0].indexOf("categoria_campo_t")], "1.5–<3");
+});
+// Placa oscura con 9 orificios brillantes (perfil gaussiano) sobre agua.
+function plate(move = () => [0, 0], omit = null) {
+  const holes = [];
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) {
+      if (omit && omit[0] === i && omit[1] === j) continue;
+      const [mx, my] = move(i, j);
+      holes.push([40 * i + mx, 40 * j + my]);
+    }
+  return phantom((x, y) => {
+    if (Math.abs(x) > 60 || Math.abs(y) > 60) return 1000;
+    let v = 100;
+    for (const [hx, hy] of holes)
+      v += 700 * Math.exp(-((x - hx) ** 2 + (y - hy) ** 2) / (2 * 0.8 ** 2));
+    return v;
+  });
+}
+await test("Nine-hole plate without distortion passes", () => {
+  const r = testPelletGridDistortion(plate());
+  assert.equal(r.pass, true);
+  assert(r.exportData.maxErrMm < 0.15, `${r.exportData.maxErrMm}`);
+  near(r.exportData.pitchXMm, 40, 0.1);
+});
+await test("A displaced central hole fails with its own error, not a doubled one", () => {
+  const r = testPelletGridDistortion(
+    plate((i, j) => (i === 0 && j === 0 ? [1.2, 0] : [0, 0])),
+  );
+  assert.equal(r.pass, false);
+  near(r.exportData.maxErrMm, (1.2 * 8) / 9, 0.1);
+});
+await test("A missing or far displaced hole can never pass", () => {
+  for (const img of [
+    plate(undefined, [1, 1]),
+    plate((i, j) => (i === 1 && j === 1 ? [11, 0] : [0, 0])),
+  ]) {
+    const r = testPelletGridDistortion(img);
+    assert.equal(r.pass, false);
+    assert.equal(r.error, true);
+  }
 });
 console.log(`\n${checks} ACR regression checks passed.`);

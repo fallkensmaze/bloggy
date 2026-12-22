@@ -1,6 +1,6 @@
 // ACR Large/Medium Phantom Guidance 10/2022; acquisition instructions 02/2026.
 // Validation tolerances below handle coordinate/metadata rounding, not ACR limits.
-export const ACR_METHOD_VERSION = "medium-2026.09.25";
+export const ACR_METHOD_VERSION = "medium-2026.12.22";
 const finitePositive = (x) => Number.isFinite(x) && x > 0;
 const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 
