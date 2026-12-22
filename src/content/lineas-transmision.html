@@ -1,0 +1,438 @@
+<div class="lt-easy"><b>Vocabulario mínimo</b>
+<p><b>λ (lambda):</b> lo que mide una onda completa. En el aire, 300/f(MHz) metros; dentro de un cable, algo menos.</p>
+<p><b>Impedancia Z = R + jX:</b> la «resistencia» en alterna. R consume energía; X la guarda y la devuelve (X &gt; 0 bobina, X &lt; 0 condensador).</p>
+<p><b>Z₀:</b> impedancia característica del cable (50 Ω en radio).</p>
+<p><b>Γ:</b> cuánto eco hay (0 nada, 1 todo). <b>ROE:</b> lo mismo en otra escala (1 perfecto, ∞ todo rebota).</p>
+<p><b>Adaptar:</b> conseguir que no haya eco.</p></div>
+<h2 id="lt-1">1 · La línea</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Piensa en una <b>cuerda larga</b>: si das un tirón en un extremo, el otro no se entera al instante; el tirón viaja. Con la electricidad pasa lo mismo, solo que viaja casi a la velocidad de la luz.</p>
+<p>Si el cable es muy corto comparado con lo que mide una onda, todo el cable «se entera a la vez» y es un cable normal. Si es largo, en un mismo instante hay sitios del cable con tensión positiva y otros con negativa: ya es una <b>línea de transmisión</b>.</p>
+<p><b>Ejemplo:</b> 1 m de cable a 50 Hz (la red de casa) es menos de una millonésima de onda: nada. El mismo metro a 145 MHz es tres cuartos de onda: ahí manda la física de este apartado.</p>
+<p><b>Z₀ en una frase:</b> el «carácter» del cable. Un coaxial de 50 Ω es aquel en el que la onda que viaja lleva siempre 1 A por cada 50 V, sea cual sea lo que haya al final.</p></div>
+<h3>¿Cuándo un cable deja de ser «un cable»?</h3>
+<p>Si la longitud $\ell$ no es pequeña frente a $\lambda$ (regla práctica: $\ell>\lambda/10$), la tensión no es la misma en todos sus puntos y hay que usar parámetros distribuidos.</p>
+$$\lambda=\frac{v_f\,c}{f}$$
+<div class="lt-card"><label>Frecuencia: <b id="fo"></b><input id="f" type="range" min="0" max="1000" value="780"></label><div id="lam"></div></div>
+
+<h3>El modelo: un trocito Δz</h3>
+<div class="lt-card"><svg viewBox="0 0 360 170" aria-label="Circuito equivalente RLGC">
+<g stroke="currentColor" fill="none" stroke-width="2">
+<path d="M10 40H50M100 40H125M200 40H350M10 140H350M240 40V80M222 80H258M222 92H258M300 40V60M300 110V140"/>
+<path d="M240 92V140"/><rect x="50" y="30" width="50" height="20"/><path d="M125 40a9 9 0 0 1 19 0a9 9 0 0 1 19 0a9 9 0 0 1 19 0a9 9 0 0 1 18 0"/><rect x="290" y="60" width="20" height="50"/></g>
+<text x="52" y="20">R Δz</text><text x="142" y="20">L Δz</text><text x="188" y="80">C Δz</text><text x="314" y="90">G Δz</text><text x="10" y="95">v(z,t)</text><text x="160" y="162">Δz</text></svg>
+<p>R: pérdidas en conductores. L: campo magnético. G: fugas en el dieléctrico. C: campo eléctrico. Todas <i>por metro</i>.</p></div>
+<p>Kirchhoff en el trocito y $\Delta z\to0$ dan las <b>ecuaciones del telegrafista</b>:</p>
+$$\frac{\partial v}{\partial z}=-Ri-L\frac{\partial i}{\partial t},\qquad\frac{\partial i}{\partial z}=-Gv-C\frac{\partial v}{\partial t}$$
+
+<h3>Fasores y solución</h3>
+<p>Con $v(z,t)=\mathrm{Re}\{V(z)e^{j\omega t}\}$, derivar en $t$ es multiplicar por $j\omega$:</p>
+$$\frac{d^2V}{dz^2}=\gamma^2V$$
+$$\gamma=\alpha+j\beta=\sqrt{(R+j\omega L)(G+j\omega C)}$$
+$$V(z)=V^+e^{-\gamma z}+V^-e^{+\gamma z}$$
+$$I(z)=\frac{V^+e^{-\gamma z}-V^-e^{+\gamma z}}{Z_0}$$
+$$Z_0=\sqrt{\frac{R+j\omega L}{G+j\omega C}}$$
+<details><summary>Deducción</summary>
+$$\frac{dV}{dz}=-(R+j\omega L)I,\quad\frac{dI}{dz}=-(G+j\omega C)V$$
+<p>Derivando la primera y sustituyendo la segunda sale la ecuación de onda. Metiendo la solución en la primera:</p>
+$$I=\frac{\gamma}{R+j\omega L}\left(V^+e^{-\gamma z}-V^-e^{\gamma z}\right)$$
+<p>de donde $Z_0=(R+j\omega L)/\gamma$.</p></details>
+<p class="lt-note">Dos ondas: una va hacia la carga y otra vuelve. $Z_0$ es el cociente V/I de <i>cada una por separado</i>, no una resistencia que disipe.</p>
+
+<h3>Sin pérdidas (R = G = 0)</h3>
+$$\alpha=0,\;\;\beta=\omega\sqrt{LC}=\frac{2\pi}{\lambda},$$
+$$Z_0=\sqrt{\frac LC},\;\;v_p=\frac1{\sqrt{LC}}$$
+<p>En un coaxial, $Z_0\approx\dfrac{60}{\sqrt{\varepsilon_r}}\ln\dfrac Dd$: solo geometría y dieléctrico.</p>
+<details><summary>Ejemplo: coaxial de 50 Ω con v<sub>f</sub> = 0,66</summary><p>$v_p=1{,}98\times10^8$ m/s, $C=1/(Z_0v_p)\approx101$ pF/m, $L=Z_0/v_p\approx253$ nH/m.</p></details>
+
+<h2 id="lt-2">2 · La carga</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Vuelve a la cuerda. Si está <b>atada a una pared</b> (corto), la onda rebota invertida. Si el extremo está <b>suelto</b> (abierto), rebota sin invertirse. Si la empalmas con <b>otra cuerda igual e infinita</b> (carga adaptada), la onda sigue su camino y no hay eco.</p>
+<p>Γ dice <b>cuánto eco hay</b> (de 0 a 1) y con qué retraso vuelve. Al sumarse la onda que va y la que vuelve, en unos puntos se refuerzan y en otros se anulan: es la <b>onda estacionaria</b>. La ROE mide cuánto se diferencian los máximos de los mínimos.</p>
+<p><b>Ejemplo:</b> ROE 1,5 → vuelve el 4 % de la potencia. ROE 2 → el 11 %. ROE 3 → el 25 %.</p></div>
+<p>En la carga se exige $V/I=Z_L$. Una sola onda cumple $V/I=Z_0$, así que si $Z_L\ne Z_0$ <b>tiene que aparecer una reflejada</b>.</p>
+$$\Gamma=\frac{V^-}{V^+}=\frac{Z_L-Z_0}{Z_L+Z_0}=|\Gamma|e^{j\theta}$$
+<p>Midiendo $d$ <b>desde la carga hacia el generador</b>:</p>
+$$|V(d)|=|V^+|\,\big|1+\Gamma e^{-j2\beta d}\big|$$
+<div class="lt-card">
+<canvas id="cv" style="height:480px"></canvas>
+<p style="font-size:.8rem;margin:6px 0"><span style="color:var(--a)">╍ incidente →</span> · <span style="color:var(--b)">╍ reflejada ←</span> · <span style="color:var(--c)">━ suma</span> · - - envolvente. Carga a la derecha; Z₀ = 50 Ω.</p>
+<label>Cursor d (desde la carga): <b id="do"></b><input id="d" type="range" min="0" max="1500" value="0"></label><div class="lt-grid" id="zo"></div>
+<div><button data-z="50,0">Adaptada</button><button data-z="0,0">Corto</button><button data-z="inf">Abierto</button><button data-z="73,0">Dipolo 73 Ω</button><button data-z="150,0">150 Ω</button><button data-z="25,50">25+j50</button><button id="pause">Pausa</button></div>
+<label>R<sub>L</sub>: <b id="ro"></b><input id="r" type="range" min="0" max="300" value="150"></label>
+<label>X<sub>L</sub>: <b id="xo"></b><input id="x" type="range" min="-200" max="200" value="0"></label>
+<div class="lt-grid" id="out"></div></div>
+<p class="lt-note">Prueba: corto y abierto dan la misma ROE (∞) pero con los nodos desplazados λ/4. Con carga adaptada la envolvente es plana, la suma coincide con la incidente y la reflejada es cero (sobre el eje).</p>
+
+<p>La corriente reflejada lleva signo cambiado:</p>
+$$I(d)=\frac{V^+e^{j\beta d}}{Z_0}\left(1-\Gamma e^{-2j\beta d}\right)$$
+<p class="lt-note">Donde V es máxima, I es mínima. En esos puntos van en fase y Z es resistiva: Z₀·ROE en el máximo de V y Z₀/ROE en el mínimo.</p>
+<h3>Vmax, Vmin y ROE</h3>
+$$V_{max}=|V^+|(1+|\Gamma|)$$
+$$V_{min}=|V^+|(1-|\Gamma|)$$
+$$\mathrm{ROE}=\frac{1+|\Gamma|}{1-|\Gamma|},\qquad\frac{P_{ref}}{P_{inc}}=|\Gamma|^2$$
+$$d_{max}=\frac{\theta\lambda}{4\pi}+n\frac\lambda2,\qquad d_{min}=d_{max}\pm\frac\lambda4$$
+<p>Máximos separados λ/2, porque la fase relativa entre ambas ondas es $2\beta d$.</p>
+
+<h3>Comprueba que lo tienes</h3>
+<details><summary>¿ROE de un dipolo de 73 Ω con coaxial de 50 Ω?</summary><p>$\Gamma=23/123=0{,}187$; ROE = 1,46; potencia reflejada 3,5 %.</p></details>
+<details><summary>¿Y por qué con carga resistiva ROE = R<sub>L</sub>/Z₀ o Z₀/R<sub>L</sub>?</summary><p>Γ es real: sustituye en la fórmula de la ROE según su signo.</p></details>
+<details><summary>A 145 MHz y v<sub>f</sub> = 0,66, ¿cuánto separan dos mínimos?</summary><p>λ = 1,365 m, así que λ/2 = 68 cm.</p></details>
+<h2 id="lt-3">3 · Impedancia de entrada y λ/4</h2>
+<div class="lt-easy"><b>En cristiano</b><p>El cable <b>disfraza</b> lo que hay al final. El transmisor no ve la antena, ve «antena + cable», y ese disfraz cambia con la longitud del cable.</p>
+<p>Un trozo de cable en corto o en abierto se comporta como una <b>bobina o un condensador</b> según lo largo que sea. El tramo de λ/4 es un <b>espejo que invierte</b>: lo grande parece pequeño y lo pequeño, grande.</p>
+<p><b>Ejemplo:</b> 100 Ω al final de λ/4 de coaxial de 50 Ω se ven como 50²/100 = 25 Ω. Un corto se ve como un circuito abierto.</p></div>
+<p>A una distancia $\ell$ de la carga, el cociente V/I total es lo que «ve» el generador:</p>
+$$Z_{in}=Z_0\frac{Z_L+jZ_0\tan\beta\ell}{Z_0+jZ_L\tan\beta\ell}$$
+<details><summary>Deducción</summary><p>Divide V entre I en $d=\ell$:</p>$$Z_{in}=Z_0\frac{1+\Gamma e^{-2j\beta\ell}}{1-\Gamma e^{-2j\beta\ell}}$$<p>Sustituye Γ y usa Euler.</p></details>
+<h3>Corto y abierto: la línea como reactancia</h3>
+$$Z_{corto}=jZ_0\tan\beta\ell$$
+$$Z_{abierto}=-jZ_0\cot\beta\ell$$
+<div class="lt-card"><canvas id="st" height="220"></canvas>
+<p style="font-size:.8rem"><span style="color:var(--a)">━ corto</span> · <span style="color:var(--b)">━ abierto</span> · reactancia X en Ω (Z₀ = 50 Ω)</p>
+<label>Longitud ℓ: <b id="lo"></b><input id="l" type="range" min="5" max="495" value="125"></label><div id="so"></div></div>
+<p class="lt-note">Un trozo de cable hace de bobina (X&gt;0) o de condensador (X&lt;0) según su longitud. Son los <i>stubs</i> de adaptación. Todo se repite cada λ/2.</p>
+<h3>Media onda y cuarto de onda</h3>
+$$\ell=\tfrac\lambda2:\;\;Z_{in}=Z_L$$
+$$\ell=\tfrac\lambda4:\;\;Z_{in}=\frac{Z_0^2}{Z_L}$$
+<p>El λ/4 <b>invierte</b> la impedancia: un corto se ve como abierto. Para adaptar una carga resistiva $R_L$ a una línea $Z_0$, se intercala un λ/4 de impedancia</p>
+$$Z_T=\sqrt{Z_0R_L}$$
+<p>Solo es exacto a la frecuencia de diseño (y sus múltiplos impares).</p>
+<details><summary>Adaptar un dipolo de 73 Ω a 50 Ω a 145 MHz (v<sub>f</sub> = 0,66)</summary><p>$Z_T=\sqrt{50\cdot73}=60{,}4$ Ω. Longitud: λ/4 = 34,1 cm. En la práctica ROE 1,46 ya suele ser aceptable.</p></details>
+
+<h2 id="lt-4">4 · Transitorios: diagrama de rebotes</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Imagina una <b>pelota de ping-pong</b> entre dos paredes: en cada choque rebota una parte, y cada vez menos. El diagrama de rebotes es apuntar dónde está la pelota en cada instante.</p>
+<p><b>Ejemplo</b> (R<sub>g</sub> = 10 Ω, R<sub>L</sub> = 200 Ω, fuente de 10 V): la tensión en la carga salta a 13,3 V, luego baja a 8,0 V, luego sube a 10,1 V… y termina en 9,5 V, lo mismo que daría la ley de Ohm sin cable. Esos sube-y-baja son el <i>ringing</i> que se ve en un osciloscopio.</p></div>
+<p>Ahora no hay senoide, sino un <b>escalón</b>: conectas una fuente $V_s$ con resistencia $R_g$ en $t=0$. La onda todavía no «sabe» qué hay al final, así que solo ve $Z_0$:</p>
+$$V_1^+=V_s\frac{Z_0}{R_g+Z_0}$$
+<p>Tarda $T=\ell/v_p$ en llegar. Después rebota en cada extremo:</p>
+$$\Gamma_L=\frac{R_L-Z_0}{R_L+Z_0},\qquad\Gamma_g=\frac{R_g-Z_0}{R_g+Z_0}$$
+<div class="lt-card">
+<label>R<sub>g</sub>: <b id="go"></b><input id="rg" type="range" min="0" max="300" value="10"></label>
+<label>R<sub>L</sub>: <b id="lo4"></b><input id="rl" type="range" min="0" max="300" value="200"></label>
+<label>Pérdidas por trayecto: <b id="ao"></b><input id="at" type="range" min="0" max="12" step="0.5" value="0"></label><div class="lt-grid" id="bo"></div>
+<p style="font-size:.85rem;margin-bottom:0"><b>Diagrama de rebotes</b> (tiempo hacia abajo; voltios de cada onda al salir)</p><canvas id="bd" style="height:340px"></canvas>
+<p style="font-size:.85rem;margin-bottom:0"><b>Tensión en la carga</b> frente a t/T · - - valor final</p><canvas id="vt" style="height:180px"></canvas></div>
+<p>Cada vez que llega una onda a la carga, la tensión salta $V^+(1+\Gamma_L)$. La serie converge al valor de continua, como si no hubiera línea:</p>
+$$V_\infty=V_s\frac{R_L}{R_g+R_L}$$
+<p>Con pérdidas, cada trayecto multiplica la onda por $A=e^{-\alpha\ell}$. El modelo del deslizador supone atenuación igual a todas las frecuencias (línea sin distorsión, $R/L=G/C$): atenúa, pero no redondea los flancos como un cable real. El valor final pasa a ser:</p>
+$$V_\infty=\frac{AV_1^+(1+\Gamma_L)}{1-A^2\Gamma_g\Gamma_L}$$
+<p class="lt-note">Prueba R<sub>g</sub> = 50 Ω: la reflexión de la carga muere en el generador y todo acaba en 2T. Con R<sub>g</sub> pequeña y R<sub>L</sub> grande aparece el <i>ringing</i> de las pistas digitales.</p>
+
+<h2 id="lt-5">5 · Carta de Smith y adaptación</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Es un <b>mapa de todas las impedancias posibles</b> metido en un círculo.</p>
+<ul><li><b>El centro es la diana:</b> 50 Ω, sin eco.</li><li><b>El borde:</b> bobinas y condensadores puros, que no consumen nada (eco total).</li><li><b>Mitad de arriba:</b> se comporta como bobina. <b>Mitad de abajo:</b> como condensador.</li><li><b>Distancia al centro:</b> cuánto eco hay (|Γ|).</li></ul>
+<p>Añadir cable es <b>dar vueltas alrededor de la diana</b> sin acercarse ni alejarse. Adaptar es encontrar el camino hasta el centro.</p></div>
+<p>Es el plano complejo de Γ con una rejilla de impedancias normalizadas $z=Z/Z_0=r+jx$ dibujada encima:</p>
+$$\Gamma=\frac{z-1}{z+1}$$
+<ul><li><b>Centro:</b> adaptado. <b>Izquierda:</b> corto. <b>Derecha:</b> abierto.</li>
+<li>Mitad superior inductiva, inferior capacitiva.</li>
+<li>Avanzar $\ell$ hacia el generador es <b>girar en sentido horario</b> un ángulo $2\beta\ell$, con |Γ| constante. Una vuelta es λ/2.</li>
+<li>La admitancia $y=1/z$ es el punto diametralmente opuesto.</li></ul>
+<h3>Cómo se construye</h3>
+<p>Escribe $\Gamma=u+jv$ y despeja $z=\dfrac{1+\Gamma}{1-\Gamma}=r+jx$. Cada valor fijo de $r$ o de $x$ es una circunferencia en el plano de Γ:</p>
+$$\left(u-\frac{r}{1+r}\right)^2+v^2=\left(\frac{1}{1+r}\right)^2$$
+$$(u-1)^2+\left(v-\frac1x\right)^2=\left(\frac1x\right)^2$$
+<details><summary>Deducción</summary>
+$$r+jx=\frac{(1+u)+jv}{(1-u)-jv}\;\Rightarrow\;r=\frac{1-u^2-v^2}{(1-u)^2+v^2},\quad x=\frac{2v}{(1-u)^2+v^2}$$
+<p>Reordena cada una completando cuadrados y salen las dos familias de circunferencias.</p></details>
+<ul><li>Círculos de $r$: centro en el eje real, todos tocan el punto $\Gamma=1$ (abierto). $r=0$ es el borde, $r=1$ pasa por el centro.</li>
+<li>Arcos de $x$: centro en $u=1$, por encima si $x>0$, por debajo si $x&lt;0$. $x=0$ es el eje horizontal.</li>
+<li>Circunferencias concéntricas al centro: $|\Gamma|$ constante, es decir ROE constante. No se dibujan, pero son las que recorres al moverte por una línea sin pérdidas.</li></ul>
+<h3>Leer un punto</h3>
+<p>Toca la carta para colocar una impedancia. Se resaltan su círculo de $r$, su arco de $x$ y su círculo de ROE.</p>
+<div class="lt-card"><canvas id="sc"></canvas>
+<p style="font-size:.8rem"><span style="color:var(--a)">━ círculo r</span> · <span style="color:var(--b)">━ arco x</span> · <span style="color:var(--c)">- - |Γ| constante</span> · ○ admitancia y</p>
+<div><button data-p="2,1">100 + j50 Ω</button><button data-p="1,0">50 Ω</button><button data-p="0,0">Corto</button><button data-p="inf">Abierto</button><button data-p="0,1">Bobina j50</button><button data-p="0,-1">Condensador −j50</button></div>
+<div class="lt-grid" id="sco"></div></div>
+<h3>Ejemplo 1 · Dibujar Z y leer Γ</h3>
+<p>$Z_L=100+j50$ Ω en una línea de 50 Ω.</p>
+<p><b>Paso 1. Normalizar:</b> $z=Z_L/Z_0=2+j1$.</p>
+<p><b>Paso 2. Situar:</b> cruce del círculo $r=2$ con el arco $x=+1$ (mitad superior: inductivo).</p>
+<p><b>Paso 3. Γ:</b> distancia al centro y ángulo desde el eje real positivo.</p>
+$$\Gamma=\frac{1+j1}{3+j1}=0{,}4+j0{,}2=0{,}447\angle26{,}6^\circ$$
+<p><b>Paso 4. ROE sin cálculos:</b> traza el círculo de |Γ| hasta el eje real derecho. Ahí $z$ es real y vale justo la ROE: <b>2,62</b>.</p>
+<h3>Ejemplo 2 · De Z a Y</h3>
+<p>$y=1/z$ equivale a $\Gamma\to-\Gamma$: el punto <b>diametralmente opuesto</b>, sin cambiar la rejilla.</p>
+$$y=\frac{1}{2+j1}=0{,}4-j0{,}2\;\Rightarrow\;Y=\frac{y}{Z_0}=8-j4\ \text{mS}$$
+<p>Si lees la misma rejilla en ese punto obtienes $g=0{,}4$, $b=-0{,}2$. Es útil para elementos en paralelo, que suman admitancias.</p>
+<h3>Ejemplo 3 · Carga más línea</h3>
+<p>La misma carga, al final de $\ell=0{,}1\lambda$ de línea de 50 Ω. ¿Qué ve el generador?</p>
+<p><b>Paso 1.</b> Sitúa $z_L=2+j1$ ($\Gamma=0{,}447\angle26{,}6^\circ$).</p>
+<p><b>Paso 2.</b> Gira en sentido horario $2\beta\ell=720^\circ\times0{,}1=72^\circ$, con |Γ| fijo: $\Gamma_{in}=0{,}447\angle-45{,}4^\circ$.</p>
+<p><b>Paso 3.</b> Lee la rejilla: $z_{in}\approx1{,}40-j1{,}11$, es decir $Z_{in}\approx70-j56$ Ω. Ha pasado de inductiva a capacitiva.</p>
+<p><b>Paso 4. Máximos y mínimos:</b> el primer cruce con el eje real derecho (máximo de V, $Z=131$ Ω) está a 26,6° de giro, es decir a $0{,}037\lambda$ de la carga. El mínimo de V ($Z=19{,}1$ Ω) queda $\lambda/4$ más allá, a $0{,}287\lambda$.</p>
+<p class="lt-note">Compruébalo en la carta de abajo con R<sub>L</sub> = 100, X<sub>L</sub> = 50 y ℓ = 0,100 λ.</p>
+<div class="lt-card"><canvas id="sm"></canvas>
+<p style="font-size:.8rem"><span style="color:var(--a)">● carga</span> · <span style="color:var(--b)">● entrada a distancia ℓ</span> · <span style="color:var(--c)">○ y de entrada</span> · - - círculo g = 1</p>
+<label>R<sub>L</sub>: <b id="sro"></b><input id="sr" type="range" min="1" max="300" value="25"></label>
+<label>X<sub>L</sub>: <b id="sxo"></b><input id="sx" type="range" min="-200" max="200" value="50"></label>
+<label>Longitud ℓ: <b id="slo"></b><input id="sl" type="range" min="0" max="500" value="100"></label>
+<div class="lt-grid" id="so5"></div></div>
+<h3>Ejemplo 4 · λ/4 sobre la carta</h3>
+<p>λ/4 de línea son 180° de giro: el punto va al opuesto, igual que en Z→Y. Por eso $z_{in}=1/z_L$, es decir $Z_{in}=Z_0^2/Z_L$.</p>
+<p>Para un <b>transformador</b> de impedancia $Z_T$ distinta de la del sistema, hay que trabajar normalizando a $Z_T$. Carga de 100 Ω y sistema de 50 Ω:</p>
+<ol><li>$Z_T=\sqrt{50\cdot100}=70{,}7$ Ω.</li><li>Normaliza a $Z_T$: $z_L=100/70{,}7=1{,}414$.</li><li>Media vuelta: $z_{in}=1/1{,}414=0{,}707$.</li><li>Desnormaliza: $Z_{in}=0{,}707\times70{,}7=50$ Ω. Vuelve a normalizar a 50 Ω y caes en el centro.</li></ol>
+<p>Fuera de la frecuencia de diseño el giro ya no es exactamente 180° y el punto se separa del centro: es la curva del apartado 10.</p>
+<h3>Adaptar con un stub en paralelo</h3>
+<ol><li>Sitúa la carga y pasa a admitancia.</li>
+<li>Gira hacia el generador hasta cortar el círculo $g=1$: ahí $y=1+jb$. Esa es la distancia $d$.</li>
+<li>Pon en paralelo un stub en corto que aporte $-jb$. El punto cae al centro.</li></ol>
+$$\cot\beta l_s=b$$
+<p>Soluciones para la carga de arriba:</p><div class="lt-grid" id="st5"></div>
+<p class="lt-note">Con el deslizador ℓ, lleva el punto verde hasta el círculo a trazos y compara con la distancia d calculada.</p>
+
+<h2 id="lt-6">6 · La antena como carga</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Una antena es como un <b>columpio</b>: si empujas a su ritmo (resonancia) entra la energía fácilmente; si no, parte del empujón te lo devuelve.</p>
+<p>Su resistencia de radiación es la «fuga útil»: la energía que se escapa en forma de onda. La reactancia es energía que va y viene sin irse.</p>
+<p><b>Ejemplo:</b> un dipolo para 145 MHz mide en total poco menos de 1 m. Si lo haces más largo, la resonancia baja de frecuencia; si lo acortas, sube.</p></div>
+<p>Para la línea, un dipolo es una $Z_L=R+jX$ que cambia con la frecuencia. $R$ es sobre todo <b>resistencia de radiación</b> (potencia que se va en forma de onda); $X$ es energía almacenada en el campo cercano.</p>
+<ul><li><b>Corto</b> respecto a la resonancia: $X&lt;0$ (capacitivo).</li><li><b>Resonante:</b> $X=0$, longitud total algo menor que λ/2.</li><li><b>Largo:</b> $X>0$ (inductivo).</li></ul>
+<p>Un dipolo fino de exactamente λ/2 da unos $73+j42$ Ω; por eso se recorta.</p>
+<div class="lt-card">
+<label>Longitud de cada brazo: <b id="ho"></b><input id="h" type="range" min="35" max="65" step="0.1" value="50"></label>
+<label>Frecuencia: <b id="fqo"></b><input id="fq" type="range" min="130" max="160" step="0.1" value="145"></label>
+<div class="lt-grid" id="ao6"></div>
+<p style="font-size:.85rem;margin-bottom:0"><b>ROE frente a frecuencia</b> (130–160 MHz, línea de 50 Ω)</p><canvas id="sw" style="height:190px"></canvas></div>
+<p style="font-size:.85rem;color:var(--mu)">Modelo: método de la fem inducida, dipolo en espacio libre, conductor de 3 mm de radio. Es orientativo: el soporte, el entorno y la falta de balun desplazan los valores reales.</p>
+<h2 id="lt-7">7 · S11 y el NanoVNA</h2>
+<div class="lt-easy"><b>En cristiano</b><p>El NanoVNA <b>grita y escucha el eco</b>: manda una señal, mide lo que vuelve y te dice cuánto y con qué retraso.</p>
+<p>Las pérdidas de retorno (RL) en dB son «cuánto más débil vuelve el eco»: cuantos más dB, mejor. <b>Calibrar</b> es como poner a cero una báscula antes de pesar.</p>
+<p><b>Ejemplo:</b> RL 10 dB → vuelve el 10 %. RL 20 dB → vuelve el 1 %.</p></div>
+<p>$S_{11}$ es la Γ que ves en el puerto del analizador, referida a 50 Ω.</p>
+$$\mathrm{RL}=-20\log_{10}|S_{11}|\ \text{(dB)}$$
+$$\text{Pérdida por desadaptación}=-10\log_{10}\left(1-|S_{11}|^2\right)$$
+<div class="lt-card" style="font-size:.9rem">ROE 1,5 → RL 14,0 dB, se pierde 0,18 dB<br>ROE 2 → RL 9,5 dB, se pierde 0,51 dB<br>ROE 3 → RL 6,0 dB, se pierde 1,25 dB</div>
+<h3>Medir el dipolo</h3>
+<ol><li>Elige el margen (130–160 MHz).</li><li>Calibra <b>abierto, corto y carga</b> al final del cable que vayas a usar: así el plano de referencia queda en la antena.</li><li>Conecta el dipolo, separado de metales y de ti.</li><li>Mira la carta de Smith y la ROE. Busca dónde $X=0$.</li><li>Ajusta: la resonancia es aproximadamente inversa a la longitud, $\ell_{nueva}\approx\ell\,f_{res}/f_{objetivo}$.</li></ol>
+<p class="lt-note">Si no calibras al final del cable, lees la impedancia <i>girada</i> en la carta por la longitud de la línea (apartado 5). La ROE casi no cambia, pero R y X sí.</p>
+
+<h2 id="lt-8">8 · Dos preguntas, paso a paso</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Lo reflejado <b>no se pierde por reflejarse</b>; se pierde donde algo lo absorbe: la fuente, el cable o el equipo. Si nada lo absorbe, acaba entrando.</p>
+<p>Una antena muy corta es como un <b>altavoz diminuto</b>: puede funcionar, pero casi todo el esfuerzo se va en calentar las piezas que la hacen funcionar.</p></div>
+<h3>A. ¿La potencia reflejada acaba entrando en la antena?</h3>
+<p>Antena de $73+j42$ Ω, línea de 50 Ω, 100 W incidentes en el primer intento.</p>
+<p><b>Paso 1. Reflexión</b></p>
+$$|\Gamma|=\frac{|23+j42|}{|123+j42|}=0{,}368$$
+$$\rho=|\Gamma|^2=0{,}136$$
+<p><b>Paso 2. Primer intento:</b> entran 86,4 W y vuelven 13,6 W. Lo que pasa después depende del lado del transmisor.</p>
+<p><b>Caso 1 · fuente de 50 Ω:</b> los 13,6 W se absorben en la fuente. <b>Total en la antena: 86,4 W.</b></p>
+<p><b>Caso 2 · acoplador ideal, cable sin pérdidas:</b> todo lo que vuelve se re-refleja.</p>
+<div class="lt-card" style="font-size:.9rem">Intento 1: entran 86,4 W (acumulado 86,4)<br>Intento 2: entran 11,7 W (acumulado 98,2)<br>Intento 3: entran 1,6 W (acumulado 99,7)<br>…límite: <b>100 W</b></div>
+<p><b>Caso 3 · acoplador ideal, cable de 1 dB</b> (cada trayecto conserva $a=0{,}794$ de la potencia):</p>
+$$P_{ant}=P\,\frac{a(1-\rho)}{1-\rho a^2}=75{,}1\ \text{W}$$
+<p>Sin re-reflexión serían $a(1-\rho)P=68{,}7$ W. Con ese cable, una antena adaptada recibiría 79,4 W.</p>
+<h3>B. ¿Cómo influye la longitud en la radiación?</h3>
+<p>Dipolo de $L=\lambda/10$ a 145 MHz, radio 3 mm.</p>
+<p><b>Paso 1. Tamaño:</b> λ = 2,07 m, así que $L$ = 20,7 cm.</p>
+<p><b>Paso 2. Resistencia de radiación:</b></p>
+$$R_{rad}\approx20\pi^2(0{,}1)^2=1{,}97\ \Omega$$
+<p><b>Paso 3. Reactancia</b> (aproximación de dipolo corto):</p>
+$$X\approx-\frac{120}{\pi L/\lambda}\left[\ln\frac{L}{2a}-1\right]\approx-970\ \Omega$$
+<p><b>Paso 4. Adaptación:</b> hace falta una bobina de $+970$ Ω. Con $Q=200$, su resistencia de pérdidas es $970/200=4{,}85$ Ω.</p>
+<p><b>Paso 5. Eficiencia</b> (despreciando pérdidas en los brazos):</p>
+$$\eta=\frac{1{,}97}{1{,}97+4{,}85}=29\,\%\;\;(-5{,}4\ \text{dB})$$
+<p><b>Paso 6. Tensiones:</b> para que el conjunto acepte 10 W, tras adaptar los 6,8 Ω resultantes, circulan 1,21 A y en la bobina hay unos <b>1 170 V eficaces</b>.</p>
+<p class="lt-note">Aunque quede perfectamente adaptada, de 10 W solo se radian unos 2,9 W. En el dipolo de λ/2, con decenas de ohmios de radiación y sin bobina, se radia casi todo.</p>
+
+<h2 id="lt-9">9 · Redes en L</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Adaptar con una red en L es como la <b>caja de cambios de una bici</b>: no aporta energía, solo hace que el motor (tus piernas, el transmisor) trabaje en su punto cómodo.</p>
+<p>Necesitas <b>dos mandos</b>: uno para cambiar la parte real (cuánta resistencia «ve» el transmisor) y otro para cancelar la parte reactiva que sobra.</p>
+<p><b>Ejemplo:</b> para pasar de 200 Ω a 50 Ω a 145 MHz bastan un condensador de unos 9,5 pF y una bobina de unos 95 nH.</p></div>
+<p>Dos reactancias (idealmente sin pérdidas) bastan para llevar cualquier $R+jX$ con $R>0$ a 50 Ω a una frecuencia. Una va en serie y otra en paralelo.</p>
+<p><b>Carga resistiva $R_L>Z_0$</b> (paralelo junto a la carga, serie hacia el generador):</p>
+$$Q=\sqrt{\frac{R_L}{Z_0}-1}$$
+$$|X_{serie}|=QZ_0,\qquad|X_{paralelo}|=\frac{R_L}{Q}$$
+<p>Los dos elementos son de tipo opuesto: uno bobina y otro condensador. Si $R_L&lt;Z_0$, se intercambian las posiciones.</p>
+<p>En la carta de Smith, un elemento en <b>serie</b> mueve el punto por un círculo de $r$ constante y uno en <b>paralelo</b> por uno de $g$ constante.</p>
+<div class="lt-card"><label>R<sub>L</sub>: <b id="mro"></b><input id="mr" type="range" min="5" max="500" value="200"></label>
+<label>X<sub>L</sub>: <b id="mxo"></b><input id="mx" type="range" min="-200" max="200" value="0"></label>
+<label>Frecuencia de diseño: <b id="mfo"></b><input id="mf" type="range" min="1" max="450" value="145"></label>
+<div class="lt-grid" id="ml"></div></div>
+<h2 id="lt-10">10 · Ancho de banda</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Una red de adaptación con <b>Q alto</b> es como una <b>copa de cristal</b>: suena perfecta en una nota y mal en las demás. Q bajo = funciona «más o menos bien» en un margen amplio.</p>
+<p>Cuanto más grande es el salto de impedancia, más estrecha la banda. Para ensancharla se sube en <b>escalones</b> en lugar de un muro.</p></div>
+<p>La adaptación es exacta solo en $f_0$. Compara cómo se degrada una carga resistiva sin adaptar, con λ/4 y con red L.</p>
+<div class="lt-card"><label>Carga resistiva: <b id="bro"></b><input id="br" type="range" min="60" max="800" value="200"></label>
+<canvas id="bw" style="height:210px"></canvas>
+<p style="font-size:.8rem"><span style="color:var(--a)">━ λ/4</span> · <span style="color:var(--b)">━ red L (paso bajo)</span> · - - sin adaptar · ROE frente a f/f₀</p>
+<div class="lt-grid" id="bk"></div></div>
+<p class="lt-note">Cuanto mayor es la transformación de impedancias (mayor Q), más estrecha es la banda. Para ensancharla se transforma en varios escalones.</p>
+<h2 id="lt-11">11 · Baluns y modo común</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Un coaxial por fuera es, sin querer, <b>un tercer cable</b>. Si conectas un dipolo directamente, parte de la corriente se escapa por el exterior de la malla y el cable también radia.</p>
+<p>El balun de corriente es un <b>tapón solo para esa corriente</b>: deja pasar la señal normal por dentro y frena la que intenta ir por fuera.</p>
+<p><b>Síntoma típico:</b> la ROE cambia al tocar o mover el cable.</p></div>
+<p>Un coaxial tiene en realidad <b>tres</b> caminos de corriente: el conductor central, la cara interior de la malla y la cara exterior de la malla (el efecto pelicular las separa).</p>
+<div class="lt-card"><svg viewBox="0 0 360 200" aria-label="Corrientes en un dipolo alimentado con coaxial">
+<g stroke="currentColor" stroke-width="3" fill="none"><path d="M20 40H165M195 40H340M165 40V180M195 40V180"/></g>
+<path d="M180 175V55" stroke="var(--a)" stroke-width="3"/><path d="M172 65L180 50L188 65Z" fill="var(--a)"/>
+<path d="M202 60V165" stroke="var(--b)" stroke-width="3" stroke-dasharray="8 5"/><path d="M196 160L202 175L208 160Z" fill="var(--b)"/>
+<text x="20" y="28">brazo (I₁)</text><text x="262" y="28">brazo</text><text x="110" y="120">dentro</text><text x="214" y="105">exterior de la</text><text x="214" y="122">malla: I₃</text></svg></div>
+<p>En la unión, la corriente de la cara interior se reparte entre su brazo y la cara exterior de la malla. Esa parte, $I_3$, es la <b>corriente de modo común</b>:</p>
+<ul><li>el cable radia y deforma el diagrama,</li><li>la ROE medida cambia al mover o alargar el coaxial,</li><li>entra RF en el cuarto de radio y el cable capta ruido en recepción.</li></ul>
+<p><b>Solución:</b> un balun de corriente (choke 1:1) en el punto de alimentación, que presente una impedancia alta solo a $I_3$ (orientativamente &gt; 500–1000 Ω). Puede ser coaxial pasado por ferritas o enrollado en una bobina; la ferrita o el número de vueltas deben elegirse para la banda.</p>
+<p>Un balun también puede transformar impedancia, por ejemplo 4:1 para pasar de 200 Ω a 50 Ω con un bucle de coaxial de λ/2 eléctrica.</p>
+<p class="lt-note">Prueba práctica: mide el dipolo con el NanoVNA y toca o mueve el cable. Si la lectura cambia mucho, hay modo común.</p>
+
+
+<h2 id="lt-12">12 · Adaptación de impedancias</h2>
+<div class="lt-easy"><b>En cristiano</b><p>Todo este apartado responde a una pregunta: <b>¿qué pongo entre el transmisor y la carga para que no haya eco?</b></p>
+<ul><li>Con <b>piezas</b> (bobinas y condensadores): red en L. Ideal a frecuencias bajas.</li><li>Con <b>trozos de línea</b>: stub o λ/4. Ideal cuando las longitudes son de milímetros o centímetros.</li><li>Si quieres que funcione en un <b>margen amplio</b>, hazlo en varios pasos pequeños.</li></ul>
+<p>Si la fuente no es de 50 Ω (un transistor, por ejemplo), la «diana» ya no es el centro de la carta sino otro punto: el conjugado de la fuente.</p></div>
+<p>Las piezas básicas (stub, red en L, λ/4 y ancho de banda) ya están en los apartados 5, 9 y 10; aquí van juntas y con la carta.</p>
+<h3>12.1 · Por qué y a qué adaptar</h3>
+<p>Con una fuente $Z_S=R_S+jX_S$, la potencia en la carga es máxima cuando la carga es su <b>conjugada</b>:</p>
+$$Z_{in}=Z_S^{*}\;\Rightarrow\;P_{max}=\frac{|V_S|^2}{8R_S}\ \ (\text{amplitud de pico})$$
+<ul><li>Si $Z_S$ es real (50 Ω), conjugar es lo mismo que «llevar al centro de la carta».</li>
+<li>Si $Z_S$ es compleja (la salida de un transistor, por ejemplo), el objetivo es el punto $Z_S^*$, no el centro.</li>
+<li>Adaptar también protege el transmisor, reduce las pérdidas en el cable y, en un receptor, influye en el ruido (aunque el ruido mínimo no siempre coincide con la adaptación conjugada).</li></ul>
+<p>Condición para que una red de reactancias sirva: solo puede mover el punto, no consume potencia. Por eso necesita <b>al menos dos</b> elementos: uno para ajustar la parte real y otro para cancelar la imaginaria.</p>
+
+<h3>12.2 · La carta ZY y la red en L dibujada</h3>
+<p>La carta «completa» superpone la rejilla de impedancia y la de admitancia (girada 180°). Así se ve directamente cómo se mueve el punto:</p>
+<ul><li><b>Elemento en serie:</b> por un círculo de $r$ constante. Bobina hacia arriba, condensador hacia abajo.</li>
+<li><b>Elemento en paralelo:</b> por un círculo de $g$ constante. Condensador hacia abajo, bobina hacia arriba.</li></ul>
+<div class="lt-card"><canvas id="zy"></canvas>
+<p style="font-size:.8rem"><span style="color:var(--mu)">rejilla Z</span> · <span style="color:var(--b)">rejilla Y</span> · <span style="color:var(--a)">━ trayectoria</span> · <span style="color:var(--c)">- - arcos de Q nodal</span> · ● carga · ◆ objetivo $Z_S^*$</p>
+<label>R<sub>L</sub>: <b id="zro"></b><input id="zr" type="range" min="5" max="400" value="100"></label>
+<label>X<sub>L</sub>: <b id="zxo"></b><input id="zx" type="range" min="-200" max="200" value="50"></label>
+<label>R<sub>S</sub> (fuente): <b id="zso"></b><input id="zs" type="range" min="5" max="200" value="50"></label>
+<label>X<sub>S</sub> (fuente): <b id="zto"></b><input id="zt" type="range" min="-100" max="100" value="0"></label>
+<div id="zbt"></div><div class="lt-grid" id="zk"></div>
+<p style="font-size:.85rem;margin-bottom:0"><b>ROE vista por la fuente</b> frente a f/f₀ (f₀ = 145 MHz; carga y fuente supuestas constantes)</p><canvas id="zf" style="height:170px"></canvas></div>
+
+<h3>Ejemplo · Red en L con componentes concentrados</h3>
+<p>$Z_L=100+j50$ Ω a 50 Ω, 145 MHz.</p>
+<p><b>Paso 1.</b> $z_L=2+j1$. Está <b>dentro</b> del círculo $r=1$, así que un elemento en serie nunca llegaría al centro: hay que empezar por uno en paralelo.</p>
+<p><b>Paso 2.</b> Pasa a admitancia: $y_L=0{,}4-j0{,}2$. Muévete por el círculo $g=0{,}4$ hasta cortar el círculo $r=1$. Hay dos cortes: $y=0{,}4\pm j0{,}49$.</p>
+<p><b>Paso 3.</b> Solución 1: susceptancia de $+j0{,}69$ (normalizada), un <b>condensador en paralelo de 15,1 pF</b>. El punto queda en $z=1-j1{,}22$.</p>
+<p><b>Paso 4.</b> Por el círculo $r=1$ sube $+j1{,}22$: una <b>bobina en serie de 67 nH</b>. Llegas al centro.</p>
+<p>La otra solución usa una bobina de 189 nH en paralelo y un condensador de 17,9 pF en serie. Las dos pasan por un punto con $Q_n=1{,}22$.</p>
+
+<h3>12.3 · Stub único paso a paso</h3>
+<p>Ejemplo clásico: $Z_L=60-j80$ Ω a 50 Ω, stub en paralelo.</p>
+<p><b>Paso 1.</b> $z_L=1{,}2-j1{,}6$, $\Gamma=0{,}593\angle-46{,}8^\circ$, ROE 3,91.</p>
+<p><b>Paso 2.</b> Pasa a admitancia (punto opuesto) y gira hacia el generador por el círculo de ROE hasta cortar $g=1$.</p>
+<p><b>Paso 3.</b> Dos cortes:</p>
+<div class="lt-card" style="font-size:.9rem">Solución 1: $d=0{,}110\lambda$, $y=1+j1{,}47$ → el stub debe aportar $-j1{,}47$<br>Solución 2: $d=0{,}259\lambda$, $y=1-j1{,}47$ → el stub debe aportar $+j1{,}47$</div>
+<p><b>Paso 4. Longitud del stub:</b></p>
+$$\text{en corto: }y=-j\cot\beta l,\qquad\text{en abierto: }y=j\tan\beta l$$
+<div class="lt-card" style="font-size:.9rem">Solución 1: corto $l=0{,}095\lambda$ · abierto $l=0{,}345\lambda$<br>Solución 2: corto $l=0{,}405\lambda$ · abierto $l=0{,}155\lambda$</div>
+<p class="lt-note">Suele elegirse la solución con $d$ y $l$ más cortos: menos línea, más ancho de banda. Puedes comprobarla en la calculadora del apartado 5 (R<sub>L</sub> = 60, X<sub>L</sub> = −80).</p>
+
+<h3>12.4 · λ/4 con carga compleja</h3>
+<p>El transformador λ/4 solo adapta cargas reales. Si la carga es compleja, primero se pone un tramo de línea de 50 Ω que la lleve al eje real (un máximo o un mínimo de V) y después el λ/4.</p>
+<p>Con $Z_L=100+j50$ Ω (apartado 5, ejemplo 3):</p>
+<div class="lt-card" style="font-size:.9rem"><b>Opción A (máximo de V):</b> $d=0{,}037\lambda$, ahí $Z=131$ Ω → $Z_T=\sqrt{50\cdot131}=80{,}9$ Ω<br><b>Opción B (mínimo de V):</b> $d=0{,}287\lambda$, ahí $Z=19{,}1$ Ω → $Z_T=\sqrt{50\cdot19{,}1}=30{,}9$ Ω</div>
+<p>Se elige según qué impedancia de línea sea fabricable: en coaxial o microtira, 81 Ω y 31 Ω son razonables. La opción A además es más corta.</p>
+
+<h3>12.5 · Fuente compleja a carga compleja</h3>
+<p>Igual que antes, pero el punto final es $Z_S^*$. Ejemplo: fuente $Z_S=25-j25$ Ω (salida de un amplificador) y carga $100+j50$ Ω a 145 MHz.</p>
+<p><b>Paso 1.</b> Objetivo: que la red presente $Z_S^*=25+j25$ Ω.</p>
+<p><b>Paso 2.</b> Paralelo en la carga hasta el círculo $R=25$ Ω: $Z=25\mp j50$ Ω.</p>
+<p><b>Paso 3.</b> Serie hasta $X=+25$ Ω:</p>
+<div class="lt-card" style="font-size:.9rem">Solución 1: C paralelo 21,9 pF + L serie 82,3 nH ($+j75$ Ω)<br>Solución 2: L paralelo 91,5 nH + C serie 43,9 pF ($-j25$ Ω)</div>
+<p>Pon R<sub>S</sub> = 25 y X<sub>S</sub> = −25 en la carta ZY de arriba para verlo. Las dos soluciones pasan por $Q_n=2$, pero la banda sale muy distinta (17 % y 38 %): el condensador en serie de la solución 2 compensa en parte la reactancia de la fuente al cambiar la frecuencia. El Q nodal orienta, pero no es una regla exacta cuando fuente o carga son reactivas.</p>
+
+<h3>12.6 · Q constante y banda ancha</h3>
+<p>En cada punto de la trayectoria, el <b>Q nodal</b> es</p>
+$$Q_n=\frac{|x|}{r}\quad(\text{o }|b|/g)$$
+<p>Los puntos con el mismo $Q_n$ forman arcos que pasan por los extremos del eje real. La banda es aproximadamente inversamente proporcional a Q; para una red en L cargada por ambos lados, la banda de media potencia vale</p>
+$$\frac{\Delta f_{3\,dB}}{f_0}\approx\frac{1}{Q_L},\qquad Q_L\approx\frac{Q_n}{2}$$
+<p>Con un criterio más exigente (ROE ≤ 1,5) la banda es bastante menor, pero sigue la misma tendencia.</p>
+<p>Así que, para ensanchar la banda, la trayectoria debe quedarse <b>cerca del eje real</b>, por debajo de un arco de Q bajo. Se consigue con varias L en cascada, pasando por resistencias intermedias en progresión geométrica:</p>
+$$R_k=R_S\left(\frac{R_L}{R_S}\right)^{k/N},\qquad Q=\sqrt{\left(\frac{R_L}{R_S}\right)^{1/N}-1}$$
+<div class="lt-card" style="font-size:.9rem">Para 200 Ω → 50 Ω: N = 1, Q = 1,73 · N = 2, Q = 1,00 · N = 3, Q = 0,77 · N = 4, Q = 0,64</div>
+
+<h3>12.7 · Banda ancha con líneas</h3>
+<p>Lo mismo con tramos λ/4 en cascada. En el diseño <b>binomial</b> (respuesta lo más plana posible en $f_0$):</p>
+$$\ln\frac{Z_{n+1}}{Z_n}=2^{-N}\binom{N}{n}\ln\frac{Z_L}{Z_0}$$
+<p>El diseño <b>Chebyshev</b> admite un pequeño rizado a cambio de más banda, y una <b>línea con transición gradual</b> (taper) es el límite de infinitas secciones.</p>
+<div class="lt-card">
+<div><button data-w="L">Redes en L</button><button data-w="T">λ/4 binomial</button></div>
+<label>R<sub>L</sub> (desde 50 Ω): <b id="wro"></b><input id="wr" type="range" min="60" max="1000" value="200"></label>
+<label>Número de secciones N: <b id="wno"></b><input id="wn" type="range" min="1" max="4" value="2"></label>
+<canvas id="ww" style="height:200px"></canvas>
+<p style="font-size:.8rem"><span style="color:var(--c)">━ N secciones</span> · - - N = 1 · ROE frente a f/f₀</p>
+<div class="lt-grid" id="wk"></div><div id="wz" style="font-size:.85rem;color:var(--mu)"></div></div>
+<p class="lt-note">Para comprobarlo en un simulador hay alternativas gratuitas: QucsStudio o Qucs-S para circuitos, y SimSmith para la carta.</p>
+
+<h2 id="lt-13">13 · Líneas de microtira</h2>
+<div class="lt-easy"><b>En cristiano</b>
+<p>Una microtira es un <b>coaxial aplastado sobre una placa</b>: una pista de cobre encima, el plano de masa debajo y la fibra de la placa (el sustrato) en medio.</p>
+<p>Como la pista no está rodeada del todo, el campo va <b>parte por la fibra y parte por el aire</b>. Por eso la onda viaja a una velocidad intermedia, y eso se resume en la $\varepsilon_{eff}$.</p>
+<p><b>La regla de oro:</b> pista ancha = impedancia baja; pista estrecha = impedancia alta. Como una tubería: ancha deja pasar mucha corriente con poca tensión.</p>
+<p><b>Ejemplo:</b> en FR-4 normal de 1,6 mm, una pista de 50 Ω mide unos 3 mm de ancho.</p></div>
+<div class="lt-card"><svg viewBox="0 0 360 170" aria-label="Sección transversal de una microtira">
+<rect x="20" y="70" width="320" height="70" fill="var(--a)" opacity=".15"/><rect x="20" y="140" width="320" height="10" fill="var(--accent-yellow)"/><rect x="140" y="62" width="80" height="8" fill="var(--accent-yellow)"/>
+<g fill="none" stroke="var(--b)" stroke-width="1.5" stroke-dasharray="4 3"><path d="M150 70V140M170 70V140M190 70V140M210 70V140"/><path d="M140 66C100 66 80 120 70 140"/><path d="M220 66C260 66 280 120 290 140"/><path d="M145 62C100 30 40 90 35 140"/><path d="M215 62C260 30 320 90 325 140"/></g>
+<text x="150" y="55">W</text><text x="300" y="110">h</text><text x="30" y="120">sustrato εr</text><text x="140" y="165">plano de masa</text><text x="40" y="35">aire</text></svg>
+<p style="font-size:.85rem;margin:0">Líneas a trazos: campo eléctrico. La mayor parte va por el sustrato y una parte por el aire.</p></div>
+<h3>Las fórmulas (Hammerstad)</h3>
+$$\varepsilon_{eff}\approx\frac{\varepsilon_r+1}{2}+\frac{\varepsilon_r-1}{2}\frac{1}{\sqrt{1+12h/W}}$$
+$$Z_0=\frac{120\pi}{\sqrt{\varepsilon_{eff}}\;D}\quad(W/h\ge1)$$
+$$D=\frac Wh+1{,}393+0{,}667\ln\left(\frac Wh+1{,}444\right)$$
+$$\lambda_g=\frac{c}{f\sqrt{\varepsilon_{eff}}}$$
+<details><summary>Caso W/h &lt; 1 y fórmula inversa (de Z₀ a W)</summary>
+$$Z_0=\frac{60}{\sqrt{\varepsilon_{eff}}}\ln\left(\frac{8h}{W}+\frac{W}{4h}\right)$$
+<p>Para diseñar se usan las fórmulas de síntesis de Wheeler: con $A=\frac{Z_0}{60}\sqrt{\frac{\varepsilon_r+1}{2}}+\frac{\varepsilon_r-1}{\varepsilon_r+1}\left(0{,}23+\frac{0{,}11}{\varepsilon_r}\right)$,</p>
+$$\frac Wh=\frac{8e^A}{e^{2A}-2}\quad(\text{si sale}<2)$$
+<p>y si no, con $B=\frac{377\pi}{2Z_0\sqrt{\varepsilon_r}}$:</p>
+$$\frac Wh=\frac2\pi\left[B-1-\ln(2B-1)+\frac{\varepsilon_r-1}{2\varepsilon_r}\left(\ln(B-1)+0{,}39-\frac{0{,}61}{\varepsilon_r}\right)\right]$$
+<p>Precisión típica del 1 % (ignora el grosor del cobre y la dispersión).</p></details>
+<h3>Calculadora</h3>
+<div class="lt-card">
+<div><button data-sub="4.4,1.6,0.02">FR-4 1,6 mm</button><button data-sub="3.55,0.813,0.0027">Rogers 4003C 0,8 mm</button><button data-sub="9.8,0.635,0.0002">Alúmina 0,635 mm</button></div>
+<div class="lt-grid" style="margin:8px 0"><label style="margin:0">ε<sub>r</sub><input id="me" type="number" step="0.05" value="4.4" style="width:100%"></label><label style="margin:0">h (mm)<input id="mh" type="number" step="0.01" value="1.6" style="width:100%"></label><label style="margin:0">tan δ<input id="mt" type="number" step="0.0001" value="0.02" style="width:100%"></label><label style="margin:0">f (MHz)<input id="mf2" type="number" step="1" value="2400" style="width:100%"></label></div>
+<label>Z₀ deseada: <b id="mzo"></b><input id="mz" type="range" min="20" max="130" value="50"></label>
+<div class="lt-grid" id="mk"></div></div>
+<h3>Ejemplo · Pista de 50 Ω en FR-4</h3>
+<p><b>Paso 1. Datos:</b> $\varepsilon_r=4{,}4$, $h=1{,}6$ mm, 50 Ω.</p>
+<p><b>Paso 2. Ancho</b> (síntesis): $W/h=1{,}91$ → $W\approx3{,}06$ mm.</p>
+<p><b>Paso 3.</b> $\varepsilon_{eff}=3{,}33$: el campo «ve» una mezcla de fibra (4,4) y aire (1).</p>
+<p><b>Paso 4. Longitud de onda en la pista:</b></p>
+<div class="lt-card" style="font-size:.9rem">A 2,4 GHz: λ<sub>g</sub> = 68,5 mm → λ/4 = <b>17,1 mm</b><br>A 145 MHz: λ<sub>g</sub> = 1,13 m → λ/4 = <b>28 cm</b></div>
+<p class="lt-note">Por eso en VHF se adapta con bobinas y condensadores (apartado 9), y a partir de unos cientos de MHz o GHz con trozos de pista.</p>
+<h3>Ejemplo · Circuito de adaptación con microtira (2,4 GHz, FR-4)</h3>
+<p>Tomamos el stub del apartado 12.3 ($Z_L=60-j80$ Ω, solución 1) y lo pasamos a milímetros con λ<sub>g</sub> = 68,5 mm.</p>
+<p><b>Paso 1.</b> Distancia de la carga al stub: $0{,}110\lambda$ → <b>7,5 mm</b> de pista de 50 Ω.</p>
+<p><b>Paso 2.</b> Stub: en microtira se prefiere <b>abierto</b>, porque no necesita agujero a masa. $0{,}345\lambda$ → 23,6 mm.</p>
+<p><b>Paso 3. Efecto de extremo abierto:</b> el campo «se desborda» en la punta y la pista parece más larga de lo que es. Hay que recortarla:</p>
+$$\Delta l\approx0{,}412\,h\,\frac{(\varepsilon_{eff}+0{,}3)(W/h+0{,}264)}{(\varepsilon_{eff}-0{,}258)(W/h+0{,}8)}\approx0{,}62\ \text{mm}$$
+<p>Stub final: <b>23,0 mm</b>.</p>
+<p><b>Paso 4. Transformador λ/4 alternativo</b> (carga de 100 Ω): $Z_T=70{,}7$ Ω → $W=1{,}62$ mm, $\varepsilon_{eff}=3{,}17$, longitud <b>17,5 mm</b>. Ojo: cada ancho tiene su propia $\varepsilon_{eff}$ y por tanto su propia λ<sub>g</sub>.</p>
+<p><b>Paso 5. Pérdidas:</b> el FR-4 (tan δ ≈ 0,02) pierde en el dieléctrico unos <b>0,5 dB por longitud de onda</b> a 2,4 GHz. En tramos cortos se tolera; en filtros o líneas largas a varios GHz se usa sustrato de RF.</p>
+
+<h2 id="lt-14">14 · Layout y simulación electromagnética</h2>
+<div class="lt-easy"><b>En cristiano</b>
+<p>Las fórmulas suponen una pista <b>perfecta, recta y sola en el mundo</b>. En una placa real hay esquinas, uniones en T, cambios de ancho y pistas vecinas, y cada una añade pequeñas bobinas y condensadores que no están en el esquema.</p>
+<p>Un simulador electromagnético (EM) <b>resuelve las ecuaciones de Maxwell sobre el dibujo real de la placa</b> y te dice cómo se comportará de verdad, antes de fabricarla.</p></div>
+<h3>Definir el sustrato</h3>
+<p>Es lo primero que pide cualquier simulador, y los resultados son tan buenos como estos datos:</p>
+<ul><li>$\varepsilon_r$ y $\tan\delta$ <b>a la frecuencia de trabajo</b>. En el FR-4 varían bastante entre fabricantes (4,2 a 4,7).</li>
+<li>Espesor $h$ del dieléctrico y del cobre (35 µm es lo habitual).</li>
+<li>Conductividad del cobre y, si se quiere afinar, su rugosidad.</li>
+<li>Capas: qué hay arriba (aire, máscara de soldadura) y si hay más planos.</li></ul>
+<h3>Flujo de trabajo</h3>
+<ol><li>Diseñar con fórmulas o con simulación de circuito (líneas ideales).</li>
+<li>Dibujar el layout real: pistas, esquinas, uniones.</li>
+<li>Poner <b>puertos</b> donde se conectan conectores o componentes.</li>
+<li>Simular: el programa divide la geometría en una malla y calcula los parámetros S.</li>
+<li>Comparar con el diseño ideal y <b>ajustar longitudes</b> hasta que coincida.</li></ol>
+<h3>Discontinuidades típicas</h3>
+<ul><li><b>Esquinas a 90°:</b> añaden capacidad; se achaflanan (inglete) para compensarla.</li>
+<li><b>Uniones en T</b> (donde cuelga un stub): desplazan el punto efectivo de conexión.</li>
+<li><b>Cambios de ancho:</b> pequeña bobina o condensador en el escalón.</li>
+<li><b>Extremos abiertos:</b> alargamiento eléctrico, como en el ejemplo del apartado 13.</li>
+<li><b>Acoplo entre pistas:</b> si están cerca se «hablan». Regla práctica: separación de al menos 3h.</li></ul>
+<h3>Cómo hacer un stub en corto</h3>
+<div class="lt-easy"><b>En cristiano</b><p>Para cortocircuitar una pista hay que llegar al plano de masa, que está al otro lado de la placa. Eso se hace con un <b>agujero metalizado (vía)</b>. Pero una vía no es un corto perfecto: es un trocito de cable vertical, es decir, <b>una pequeña bobina</b>.</p></div>
+<p><b>Paso 1. Inductancia de la vía</b> (aproximación habitual, $h$ y diámetro $d$ en mm):</p>
+$$L_{\text{vía}}\approx0{,}2\,h\left[\ln\frac{4h}{d}+1\right]\ \text{nH}$$
+<p>FR-4 de 1,6 mm y vía de 0,8 mm: $L\approx1{,}0$ nH → a 2,4 GHz, $X\approx15$ Ω. No es despreciable frente a 50 Ω.</p>
+<p><b>Paso 2. Corregir la longitud:</b> esa reactancia equivale a un trozo de línea extra:</p>
+$$\Delta l=\frac{\lambda_g}{2\pi}\arctan\frac{X_{\text{vía}}}{Z_0}\approx0{,}046\lambda_g\approx3{,}1\ \text{mm}$$
+<p>El stub en corto de 6,5 mm del ejemplo debería quedarse en unos <b>3,4 mm</b> de pista más la vía.</p>
+<p><b>Alternativas:</b></p>
+<ul><li>Varias vías en paralelo (reduce L y su dispersión).</li>
+<li>Usar un stub <b>abierto λ/4 más largo</b>: un abierto de $l+\lambda/4$ equivale a un corto de $l$ (es el stub de 23 mm del ejemplo).</li>
+<li><b>Stub radial</b> (en forma de abanico): da un «corto» de RF de banda más ancha sin vías.</li></ul>
+<p class="lt-note">Herramientas gratuitas para practicar: <b>openEMS</b> (simulador EM, se puede usar con diseños de KiCad), <b>Sonnet Lite</b> (EM planar, versión gratuita limitada) y <b>QucsStudio</b> (circuito y microtira).</p>

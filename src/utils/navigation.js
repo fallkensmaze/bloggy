@@ -1,5 +1,5 @@
 // Single catalogue for desktop and mobile: new tools cannot disappear on one menu.
-export const NAV_SECTIONS = ['Blog', 'Medicina nuclear', 'Radioterapia', 'Resonancia magnética', 'Radioafición', 'Herramientas', 'Juegos']
+export const NAV_SECTIONS = ['Blog', 'Medicina nuclear', 'Radioterapia', 'Resonancia magnética', 'Radioafición', 'Cursos', 'Herramientas', 'Juegos']
 export const NAV_LINKS = [
   { href: '/', icon: 'bi-house-door', label: 'Inicio', section: 'Blog' },
   { href: '/convert-units', icon: 'bi-arrow-left-right', label: 'Conversor Ci–Bq', section: 'Medicina nuclear' },
@@ -32,6 +32,7 @@ export const NAV_LINKS = [
   { href: '/sstv', icon: 'bi-image', label: 'Estación SSTV', section: 'Radioafición' },
   { href: '/aprs-emisor', icon: 'bi-broadcast-pin', label: 'Emisor APRS firmado', section: 'Radioafición', admin: true },
   { href: '/radioaficionado', icon: 'bi-mortarboard', label: 'Examen radio', section: 'Radioafición', admin: true },
+  { href: '/cursos/lineas-transmision', icon: 'bi-journal-text', label: 'Líneas de transmisión', section: 'Cursos' },
   { href: '/lector', icon: 'bi-speedometer2', label: 'Lector rápido', section: 'Herramientas' },
   { href: '/blindajes', icon: 'bi-bounding-box', label: 'Taller de blindajes', section: 'Herramientas', admin: true },
   { href: '/quizzes', icon: 'bi-trophy', label: 'Quizzes', section: 'Juegos' },

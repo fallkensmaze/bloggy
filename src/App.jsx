@@ -45,6 +45,7 @@ import MccAnalyzer from './pages/MccAnalyzer'
 const ShieldingPage = lazy(() => import('./pages/ShieldingPage'))
 const VimQuest = lazy(() => import('./pages/VimQuest'))
 const MorseRunner = lazy(() => import('./pages/MorseRunner'))
+const LineasTransmision = lazy(() => import('./pages/LineasTransmision'))
 
 function App() {
   return (
@@ -84,6 +85,7 @@ function App() {
         <Route path="sstv" element={<SstvStation />} />
         <Route path="dosimetria-pelicula" element={<FilmDosimetry />} />
         <Route path="analizador-mcc" element={<MccAnalyzer />} />
+        <Route path="cursos/lineas-transmision" element={<Suspense fallback={<p role="status">Abriendo el curso…</p>}><LineasTransmision /></Suspense>} />
       </Route>
       <Route path="/admin" element={<Admin />} />
       <Route path="/quiz-creator" element={<QuizCreator />} />

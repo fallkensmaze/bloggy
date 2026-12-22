@@ -20,6 +20,7 @@ npm run test:radio-audio # Streaming microphone modem, direct stations and end-t
 npm run test:aprs      # AFSK 1200 demodulator, AX.25 frames, APRS payload parsing and the signed sender
 npm run test:sstv      # SSTV encoder and streaming decoder (Robot 36/72, Martin M1/M2, Scottie S1/S2, PD120, impairments, rescue)
 npm run test:bandplan  # 2 m / 70 cm band plan: 12.5 kHz channels, contiguous segments, repeater pairs
+npm run test:lines     # Transmission-line course: L networks, broadband transformers, dipole and microstrip
 npm run test:paste     # Secure Paste crypto (the document id must not decrypt anything)
 npm run test:pet       # PET DICOM calibration and NEMA NU 2 background ROI placement
 npm run test:cor       # SPECT COR centroids, NEMA upper bounds, 3D geometry and ROC
@@ -161,6 +162,7 @@ Routes inside `<Layout />` use the shared sidebar and mobile topbar:
 - `/dosimetria-pelicula` - EBT3 film dosimetry
 - `/analizador-mcc` - PTW MCC PDD/profile analysis
 - `/comparar-protocolos-rm` - MRI protocol comparison
+- `/cursos/lineas-transmision` - interactive transmission-line course («Cursos» menu section)
 - `/radioaficionado` - private radio exam (admin)
 
 Standalone routes:
@@ -228,6 +230,7 @@ Firestore collections:
 
 - `src/pages/VimQuest.jsx`, `src/utils/vimQuest.js`, `src/utils/vimQuestEditor.js` — browser-local Vim game. Read `VIM_QUEST.md`; run `test:vim` and `build:web`. Keep actual Vim semantics, isolated mission histories/registers, exact goals, and progress-only persistence. Inserted text must not satisfy command requirements. The jsdom suite does not validate browser layout or native mobile keyboards.
 
+- `src/pages/LineasTransmision.jsx`, `src/content/lineas-transmision.html`, `src/utils/transmissionLines.js` and `src/utils/transmissionLineWidgets.js` - transmission-line course. The HTML is trusted static content rendered with KaTeX after mount; the widgets draw inside the page root only and their returned cleanup must stop the animation and listeners. Keep the physics pure in `transmissionLines.js`, keep the figures quoted in the text consistent with it, and run `test:lines` and `build:web`.
 - `src/pages/Blog.jsx` - paginated Firestore feed. Renders Markdown, code highlighting and math.
 - `src/pages/UniformidadGamma.jsx` - DICOM flood upload, NEMA NU 1-2007 calculation, Pylinac-like
   cross-check and canvas rendering. It keeps apart three things that used to be a single green

@@ -20,6 +20,7 @@
     "test:aprs": "node scripts/test-aprs.mjs && node scripts/test-aprs-parser.mjs && node scripts/test-aprs-sender.mjs",
     "test:sstv": "node scripts/test-sstv.mjs",
     "test:bandplan": "node scripts/test-bandplan.mjs",
+    "test:lines": "node scripts/test-transmission-lines.mjs",
     "test:paste": "node scripts/test-paste.mjs",
     "test:cpt": "node scripts/test-cpt.mjs",
     "test:pet": "node scripts/test-pet-nema.mjs && node scripts/test-pet-rois.mjs",
