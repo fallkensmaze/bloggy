@@ -1,0 +1,644 @@
+<div class="duo">
+<figure>
+<svg viewBox="0 0 400 330" role="img" aria-label="Dos baterías conectadas en serie">
+<defs><symbol id="cell" viewBox="0 0 80 190"><rect x="27" y="0" width="26" height="12" rx="3" fill="#c3c8cf"/><rect x="0" y="9" width="80" height="181" rx="12" fill="currentColor"/><rect x="0" y="9" width="80" height="14" rx="7" fill="#fff" opacity=".22"/><rect x="9" y="28" width="10" height="150" rx="5" fill="#fff" opacity=".28"/><rect x="60" y="28" width="12" height="150" rx="6" fill="#000" opacity=".16"/></symbol></defs>
+<path class="w" d="M130 62V30H270V62M130 252V290M270 252V290"/>
+<use href="#cell" x="90" y="62" width="80" height="190" style="color:#5b8ff0"/>
+<g transform="rotate(180 270 157)"><use href="#cell" x="230" y="62" width="80" height="190" style="color:#f08a1c"/></g>
+<text class="pol" x="130" y="100">+</text><text class="pol" x="130" y="242">−</text><text class="pol" x="270" y="100">−</text><text class="pol" x="270" y="242">+</text>
+<text class="cv" x="130" y="160">3,7 V</text><text class="cs" x="130" y="184">3 Ah</text><text class="cv" x="270" y="160">3,7 V</text><text class="cs" x="270" y="184">3 Ah</text>
+<circle class="tm" cx="130" cy="298" r="9"/><circle class="tm" cx="270" cy="298" r="9"/>
+<text class="pol" x="110" y="306" text-anchor="end">−</text><text class="pol" x="290" y="306" style="text-anchor:start">+</text>
+</svg>
+<figcaption><h3>En serie</h3><div class="big">7,4 V · 3 Ah</div><p>El + de una al − de la otra. Se suman los voltios.</p></figcaption>
+</figure>
+<figure>
+<svg viewBox="0 0 400 330" role="img" aria-label="Dos baterías conectadas en paralelo">
+<path class="w" d="M130 62V30H270V62M130 30H44M130 252V290H270V252M270 290H356"/>
+<use href="#cell" x="90" y="62" width="80" height="190" style="color:#5b8ff0"/>
+<use href="#cell" x="230" y="62" width="80" height="190" style="color:#f08a1c"/>
+<text class="pol" x="130" y="100">+</text><text class="pol" x="130" y="242">−</text><text class="pol" x="270" y="100">+</text><text class="pol" x="270" y="242">−</text>
+<text class="cv" x="130" y="160">3,7 V</text><text class="cs" x="130" y="184">3 Ah</text><text class="cv" x="270" y="160">3,7 V</text><text class="cs" x="270" y="184">3 Ah</text>
+<circle class="tm" cx="36" cy="30" r="9"/><circle class="tm" cx="364" cy="290" r="9"/>
+<text class="pol" x="36" y="70">+</text><text class="pol" x="364" y="268">−</text>
+</svg>
+<figcaption><h3>En paralelo</h3><div class="big">3,7 V · 6 Ah</div><p>+ con +, − con −. Se suman los amperios-hora.</p></figcaption>
+</figure>
+</div>
+<p class="heronote">Con dos celdas de litio de 3,7 V y 3 Ah. En los dos casos la energía total es la misma, 22,2 Wh. Lo que cambia es cómo se entrega: más tensión o más capacidad. Todo lo demás de este curso sale de esa idea… y de lo que pasa cuando las celdas no son iguales.</p>
+
+
+<section class="sec" id="n0"><div class="in">
+<span class="lvl">Nivel 0</span>
+<h2>Qué hay dentro de una batería</h2>
+<p class="lead">Una batería no «guarda electricidad» como un bote guarda agua. Guarda una reacción química a medio hacer, y la deja terminar solo si los electrones dan la vuelta por fuera, a través de tu aparato.</p>
+<div class="sim wide">
+<div>
+<svg class="dr" viewBox="0 0 480 330" role="img" aria-label="Celda de litio por dentro con iones y electrones">
+<rect x="150" y="100" width="180" height="190" class="ely"/>
+<rect x="30" y="100" width="120" height="190" rx="8" class="ano"/><rect x="330" y="100" width="120" height="190" rx="8" class="cat"/>
+<line x1="240" y1="100" x2="240" y2="290" class="sep"/>
+<g id="s1slots"></g>
+<path class="wr" d="M90 100V46H390V100"/>
+<circle id="s1bulb" class="bulb" cx="240" cy="46" r="18"/>
+<text id="s1lab" class="dl" x="240" y="16" text-anchor="middle">aparato</text>
+<g id="s1parts"></g>
+<text class="dl" x="90" y="318" text-anchor="middle">Ánodo (−)</text><text class="dls" x="240" y="318" text-anchor="middle">Electrolito</text><text class="dl" x="390" y="318" text-anchor="middle">Cátodo (+)</text>
+</svg>
+<div class="legend"><span><i style="border-top:0;width:12px;height:12px;border-radius:50%;background:#ffa23a"></i>Ion de litio (Li⁺)</span><span><i style="border-top:0;width:10px;height:10px;border-radius:50%;background:var(--a)"></i>Electrón</span><span><i style="border-top:3px dashed var(--mut)"></i>Separador</span></div>
+</div>
+<div class="panel">
+<div class="btns" role="group" aria-label="Qué hace la celda"><button id="s1d" aria-pressed="false">Descargar (encender)</button><button id="s1c" aria-pressed="false">Cargar</button><button id="s1p" aria-pressed="true">Pausa</button></div>
+<div class="rng"><div><label for="s1soc">Estado de carga</label><output id="s1o"></output></div><input type="range" id="s1soc" min="0" max="100" step="1" value="80"></div>
+<div class="tiles"><div><b id="s1v">—</b><span>tensión en reposo</span></div><div><b id="s1n">—</b><span>iones en el ánodo</span></div></div>
+<p id="s1t" style="margin:0"></p>
+</div>
+</div>
+<div class="g2" style="margin-top:24px">
+<div class="card"><h3>Las piezas</h3><ul><li><strong>Ánodo (−):</strong> en las de litio, grafito. Cuando la celda está llena, los átomos de litio están metidos aquí, entre sus capas.</li><li><strong>Cátodo (+):</strong> un óxido metálico (de níquel, manganeso, cobalto, o fosfato de hierro en las LiFePO₄). Es donde el litio «quiere» estar.</li><li><strong>Electrolito:</strong> un líquido que deja pasar iones pero no electrones.</li><li><strong>Separador:</strong> una lámina plástica con poros finísimos que impide que ánodo y cátodo se toquen. Si se rompe, hay cortocircuito interno.</li></ul></div>
+<div class="card"><h3>Por qué hay tensión y por qué se gasta</h3><p>El litio tiene más energía en el grafito que en el cátodo, así que «quiere» pasarse. Para hacerlo, cada átomo se parte: el ion cruza por dentro, por el electrolito, y el electrón tiene que dar la vuelta por fuera, por el cable. Ese empuje es la tensión.</p><p>Cuando ya no quedan iones en el ánodo, la celda está vacía. Al cargar, el cargador los obliga a volver. Cada química tiene su propia «diferencia de energía», por eso cada una tiene su tensión: unos 3,6 V el litio, 3,2 V el LiFePO₄, 1,2 V el NiMH y 2 V el plomo.</p></div>
+</div>
+</div></section>
+
+<section class="sec" id="n1"><div class="in">
+<span class="lvl">Nivel 1</span>
+<h2>Las magnitudes, con un depósito de agua</h2>
+<p class="lead">Piensa en la batería como un depósito con un grifo. Casi todo lo demás sale de aquí.</p>
+<div class="defs">
+<div class="card"><h3>Tensión</h3><p class="unit">voltios · V</p><p>La «fuerza» con la que la batería empuja la corriente. En el depósito, la altura del agua: más altura, más presión.</p><p class="eg">Litio 3,6–3,7 V · pila AA 1,5 V · coche 12 V.</p></div>
+<div class="card"><h3>Capacidad</h3><p class="unit">amperios-hora · Ah o mAh</p><p>Cuánta carga cabe. El tamaño del depósito. 3 Ah = 3 A durante una hora, o 1 A durante tres horas.</p><p class="eg">3000 mAh = 3 Ah.</p></div>
+<div class="card"><h3>Energía</h3><p class="unit">vatios-hora · Wh</p><p>Lo que de verdad guarda: tensión × capacidad. Es lo que decide cuánto trabajo puede hacer.</p><p class="eg">3,7 V × 3 Ah = 11,1 Wh.</p></div>
+<div class="card"><h3>Resistencia interna</h3><p class="unit">miliohmios · mΩ</p><p>Lo estrecho que es el grifo. Cuanta más corriente pides, más tensión se pierde dentro (I × R) y más se calienta (I² × R). Sube con la edad y con el frío.</p><p class="eg">18650 nueva: unas decenas de mΩ.</p></div>
+<div class="card"><h3>Estado de carga</h3><p class="unit">porcentaje · %</p><p>Cuánto queda en el depósito. En reposo, la tensión da una pista: litio lleno ≈ 4,2 V, vacío ≈ 3,0 V.</p><p class="eg">En inglés, SoC (state of charge).</p></div>
+<div class="card"><h3>Tasa C</h3><p class="unit">corriente ÷ capacidad</p><p>Forma de decir la corriente sin depender del tamaño. 1C vacía la batería en una hora; 2C en media hora; 0,5C en dos horas.</p><p class="eg">En una de 3 Ah: 1C = 3 A, 2C = 6 A.</p></div>
+</div>
+<h3>Simulador: la batería real es una batería ideal con una resistencia dentro</h3>
+<p>Este dibujo es el «modelo» que usan los ingenieros: una fuente perfecta (E) y, pegada a ella, la resistencia interna. Mueve la corriente y mira cómo se reparte la energía entre lo que llega al aparato y lo que se queda dentro como calor.</p>
+<div class="sim">
+<div class="panel">
+<div class="rng"><div><label for="s2E">Tensión interna E (según carga)</label><output id="s2Eo"></output></div><input type="range" id="s2E" min="3" max="4.2" step="0.05" value="3.7"></div>
+<div class="rng"><div><label for="s2R">Resistencia interna</label><output id="s2Ro"></output></div><input type="range" id="s2R" min="10" max="500" step="5" value="50"></div>
+<div class="rng"><div><label for="s2I">Corriente que pide el aparato</label><output id="s2Io"></output></div><input type="range" id="s2I" min="0" max="40" step="0.5" value="5"></div>
+<div class="tiles"><div><b id="s2v">—</b><span>tensión en bornes</span></div><div><b id="s2p">—</b><span>potencia al aparato</span></div><div><b id="s2h">—</b><span>calor dentro</span></div><div><b id="s2e">—</b><span>rendimiento</span></div></div>
+</div>
+<div class="box">
+<svg class="dr" viewBox="0 0 480 220" role="img" aria-label="Circuito equivalente de una batería">
+<rect x="14" y="20" width="262" height="180" rx="14" fill="none" stroke="var(--mut)" stroke-width="2" stroke-dasharray="7 6"/>
+<text class="dls" x="26" y="192">batería real</text>
+<path class="wr" d="M80 80V50H130M210 50H330M80 140V170H330"/>
+<path class="wr" d="M130 50l8-12 12 24 12-24 12 24 12-24 12 24 12-12"/>
+<circle cx="80" cy="110" r="30" fill="var(--bg)" stroke="var(--ink)" stroke-width="4"/><text class="dl" x="80" y="117" text-anchor="middle">E</text>
+<text id="t2R" class="dls" x="170" y="88" text-anchor="middle">R</text>
+<circle cx="330" cy="50" r="7" class="ink"/><circle cx="330" cy="170" r="7" class="ink"/>
+<path class="wr" d="M330 50H420V80M420 140V170H330"/><rect x="404" y="80" width="32" height="60" rx="4" fill="var(--pan)" stroke="var(--ink)" stroke-width="3"/>
+<text class="dls" x="420" y="32" text-anchor="middle">aparato</text>
+<text id="t2V" class="dl" x="346" y="116">V</text>
+<path d="M250 38l14 12-14 12" fill="none" stroke="var(--b)" stroke-width="4" stroke-linecap="round"/><text id="t2I" class="dls" x="250" y="30" text-anchor="middle" style="fill:var(--b)">I</text>
+</svg>
+<div class="ch"><h4>Potencia frente a corriente</h4><div class="fig"><svg id="s2c" aria-label="Gráfica de potencia útil y calor"></svg></div>
+<div class="legend"><span><i></i>Potencia al aparato</span><span class="lh"><i></i>Calor dentro</span><span><i style="border-top:0;width:12px;height:12px;border-radius:50%;background:var(--b)"></i>Donde estás</span></div></div>
+</div>
+</div>
+<p class="note tip" style="margin-top:20px"><strong>Lo que hay que quedarse:</strong> la tensión en bornes baja cuando pides corriente, aunque la batería esté igual de llena. La potencia máxima se consigue a la corriente E ÷ 2R, pero ahí la mitad de la energía se va en calor: ninguna celda real aguanta estar ahí. Por eso cada celda tiene una corriente máxima en su hoja de datos.</p>
+</div></section>
+
+<section class="sec" id="n2"><div class="in">
+<span class="lvl">Nivel 2</span>
+<h2>Serie y paralelo</h2>
+<div class="g2">
+<div class="card">
+<h3 style="color:var(--a)">En serie: una detrás de otra</h3>
+<p>El + de una al − de la siguiente, como las pilas de una linterna. Depósitos apilados: sube la altura del agua.</p>
+<ul>
+<li><strong>Tensión:</strong> se suma. Dos de 3,7 V → 7,4 V.</li>
+<li><strong>Capacidad:</strong> la de una sola; si no son iguales, la de la más pequeña.</li>
+<li><strong>Corriente:</strong> la misma por todas. Si una se vacía, las demás siguen empujando corriente a través de ella.</li>
+<li><strong>Resistencia interna:</strong> se suma.</li>
+<li><strong>No se igualan solas:</strong> hay que vigilar cada celda y <a href="#n6">balancear</a>.</li>
+</ul>
+</div>
+<div class="card">
+<h3 style="color:var(--b)">En paralelo: una al lado de otra</h3>
+<p>Todos los + juntos y todos los − juntos. Depósitos uno al lado de otro unidos por abajo: misma altura, más agua.</p>
+<ul>
+<li><strong>Tensión:</strong> la de una sola.</li>
+<li><strong>Capacidad:</strong> se suma.</li>
+<li><strong>Corriente:</strong> se reparte entre todas.</li>
+<li><strong>Resistencia interna:</strong> se divide.</li>
+<li><strong>Se igualan solas</strong> por el cable: bueno a la larga, peligroso al conectarlas si sus tensiones son distintas.</li>
+</ul>
+</div>
+</div>
+<h3 style="margin-top:28px">Cara a cara</h3>
+<table class="stack">
+<thead><tr><th>Qué</th><th>En serie</th><th>En paralelo</th></tr></thead>
+<tbody>
+<tr><td>Tensión</td><td>Se suma</td><td>La de una</td></tr>
+<tr><td>Capacidad (Ah)</td><td>La de una (la menor)</td><td>Se suma</td></tr>
+<tr><td>Energía (Wh)</td><td>Se suma</td><td>Se suma (igual que en serie)</td></tr>
+<tr><td>Resistencia interna</td><td>Se suma</td><td>Se divide</td></tr>
+<tr><td>Corriente por batería</td><td>Toda la del aparato</td><td>Un trozo cada una</td></tr>
+<tr><td>Cable necesario</td><td>Más fino (menos amperios para la misma potencia)</td><td>Más grueso</td></tr>
+<tr><td>Si una se corta</td><td>Se apaga todo</td><td>Sigue con menos capacidad</td></tr>
+<tr><td>Si una hace corto interno</td><td>Baja la tensión total</td><td>Las demás descargan sobre ella: peligroso sin fusibles</td></tr>
+<tr><td>¿Se igualan solas?</td><td>No: necesita balanceo</td><td>Sí</td></tr>
+<tr><td>Protección clave</td><td>BMS que vigile cada celda</td><td>Igualar antes de unir y fusibles</td></tr>
+</tbody></table>
+<p style="margin-top:16px">Para la misma potencia, serie y paralelo pierden el mismo porcentaje dentro de las celdas; la diferencia está en los cables y conectores, que en serie llevan menos corriente. <strong>La tensión la decide el aparato</strong>: pon en serie las que hagan falta para llegar a ella y luego añade en paralelo para ganar autonomía.</p>
+
+<h3 style="margin-top:28px">Simulador: constructor de packs xSyP</h3>
+<p>«10S3P» = 10 grupos en serie, cada grupo de 3 celdas en paralelo: 30 celdas. Primero se hacen los grupos en paralelo (que se comportan como una celda gorda) y luego se ponen en serie. Cada unión entre grupos necesita un cable de balanceo hacia el BMS.</p>
+<div class="calc">
+<div class="ctl">
+<label>Química<select id="s3c"><option value="li">Litio-ion (3,6 V; 3,0–4,2 V)</option><option value="lfp">LiFePO₄ (3,2 V; 2,5–3,65 V)</option><option value="nimh">NiMH (1,2 V; 1,0–1,45 V)</option></select></label>
+<div class="row2"><label>Ah por celda<input id="s3q" type="number" inputmode="decimal" min="0.1" step="0.1" value="3"></label><label>mΩ por celda<input id="s3r" type="number" inputmode="decimal" min="1" step="1" value="30"></label></div>
+<label>Corriente máx. por celda (A)<input id="s3i" type="number" inputmode="decimal" min="0.1" step="0.5" value="10"></label>
+<div class="rng"><div><label for="s3s">Celdas en serie (S)</label><output id="s3so"></output></div><input type="range" id="s3s" min="1" max="16" step="1" value="10"></div>
+<div class="rng"><div><label for="s3p">Celdas en paralelo (P)</label><output id="s3po"></output></div><input type="range" id="s3p" min="1" max="6" step="1" value="3"></div>
+</div>
+<div>
+<div class="box"><svg class="dr" id="s3d" role="img" aria-label="Dibujo del pack"></svg></div>
+<div class="tiles" id="s3t" style="margin-top:12px" aria-live="polite"></div>
+</div>
+</div>
+</div></section>
+
+<section class="sec" id="n3"><div class="in">
+<span class="lvl">Nivel 3</span>
+<h2>Cada química tiene su curva</h2>
+<p class="lead">La tensión de una celda no es fija: baja según se vacía, y cada química lo hace con una forma distinta. Esa forma explica por qué unas son fáciles de vigilar y balancear y otras no.</p>
+<div class="sim">
+<div class="panel">
+<div class="seg" role="radiogroup" aria-label="Química"><input type="radio" name="s4k" id="s4a" value="nmc" checked><label for="s4a">Litio</label><input type="radio" name="s4k" id="s4b" value="lfp"><label for="s4b">LiFePO₄</label><input type="radio" name="s4k" id="s4c" value="nimh"><label for="s4c">NiMH</label><input type="radio" name="s4k" id="s4d" value="pb"><label for="s4d">Plomo 12 V</label></div>
+<div class="rng"><div><label for="s4s">Estado de carga</label><output id="s4so"></output></div><input type="range" id="s4s" min="0" max="100" step="1" value="50"></div>
+<div class="rng"><div><label for="s4i">Corriente de descarga</label><output id="s4io"></output></div><input type="range" id="s4i" min="0" max="3" step="0.1" value="1"></div>
+<div class="tiles"><div><b id="s4v">—</b><span>en reposo</span></div><div><b id="s4l">—</b><span>con esa corriente</span></div><div><b id="s4d2">—</b><span>cambio de 20 % a 80 %</span></div><div><b id="s4u">—</b><span>capacidad aprovechable</span></div></div>
+<p id="s4t" style="margin:0"></p>
+</div>
+<div class="box ch"><h4 style="margin-top:0">Tensión frente a estado de carga</h4><div class="fig"><svg id="s4g" aria-label="Curva de descarga"></svg></div>
+<div class="legend"><span><i></i>En reposo</span><span class="lb"><i></i>Con corriente</span></div></div>
+</div>
+<div class="g2" style="margin-top:22px">
+<div class="card"><h3>Curva plana: bendición y problema</h3><p>El LiFePO₄ apenas cambia de tensión entre el 15 % y el 90 %. Para el aparato es estupendo (tensión estable), pero mirando el voltímetro no sabes cuánto queda, y dos celdas desequilibradas parecen iguales. Su BMS solo puede ver el desequilibrio en los extremos, casi lleno o casi vacío, y tiene que contar los amperios que entran y salen.</p></div>
+<div class="card"><h3>La corriente se «come» capacidad</h3><p>Con corriente, la curva baja (I × R) y toca la tensión de corte antes: parte de la carga se queda dentro sin poder sacarla. Es más fuerte con frío, con celdas viejas y en plomo, donde además la reacción química no da abasto a corrientes altas (efecto Peukert). Por eso una batería de plomo de 100 Ah no da 100 A durante una hora.</p></div>
+<div class="card"><h3>Temperatura</h3><p>Con frío la resistencia interna se dispara y cae la capacidad útil; cargar litio por debajo de 0 °C deposita litio metálico. Con calor rinde mejor en el momento pero envejece mucho más deprisa. Lo ideal, entre 15 y 30 °C.</p></div>
+</div>
+</div></section>
+
+<section class="sec" id="n4"><div class="in">
+<span class="lvl">Nivel 4</span>
+<h2>¿Y si las baterías no son iguales?</h2>
+<p class="lead">El meollo. Cada diferencia hace daño de forma distinta según el montaje. Ejemplos con celdas de litio.</p>
+<div class="mix">
+<article class="card"><div class="tags"><span class="tag ts">Serie</span><span class="tag">Distinta capacidad</span><span class="v bad">Peligroso sin protección</span></div>
+<h3>Una de 3 Ah y otra de 2 Ah</h3>
+<dl><dt>Qué pasa</dt><dd>Sale la misma corriente de las dos, así que la de 2 Ah se vacía a los dos tercios del tiempo.</dd>
+<dt>Resultado</dt><dd>El pack solo da 2 Ah. Si nadie vigila cada celda, el aparato sigue tirando: la pequeña baja de su mínimo y la grande llega a empujarla hasta invertir su polaridad. Al cargar, al revés: la pequeña se llena antes y, si el cargador solo mira el total, se sobrecarga.</dd></dl>
+<div class="bars" aria-label="Carga restante cuando la pequeña se vacía"><div class="bar"><span>A · 3 Ah</span><i><b style="width:33%;background:var(--a)"></b></i><em>33 %</em></div><div class="bar"><span>B · 2 Ah</span><i><b style="width:0;background:var(--b)"></b></i><em>0 %</em></div></div>
+<dl><dt>Solución</dt><dd>Celdas emparejadas y un BMS que corte por celda, no por tensión total.</dd></dl></article>
+<article class="card"><div class="tags"><span class="tag ts">Serie</span><span class="tag">Distinta resistencia</span><span class="v mid">Con cuidado</span></div>
+<h3>Una nueva de 30 mΩ y una cansada de 150 mΩ, a 5 A</h3>
+<dl><dt>Qué pasa</dt><dd>La cansada pierde dentro 0,75 V; la nueva, 0,15 V. Y se calienta cinco veces más: 3,75 W frente a 0,75 W.</dd>
+<dt>Resultado</dt><dd>Llega antes a la tensión de corte aunque tenga la misma carga: pierdes autonomía. El calor la envejece más, su resistencia sube más y el problema se agrava ciclo a ciclo.</dd>
+<dt>Solución</dt><dd>Emparejar también por resistencia, limitar corriente, sensor de temperatura, cambiar la celda envejecida.</dd></dl></article>
+<article class="card"><div class="tags"><span class="tag tp">Paralelo</span><span class="tag">Distinta capacidad</span><span class="v ok">Funciona</span></div>
+<h3>Una de 3 Ah y otra de 2 Ah</h3>
+<dl><dt>Qué pasa</dt><dd>Siempre están a la misma tensión, así que van al mismo porcentaje. La grande da más corriente, en proporción a su capacidad.</dd></dl>
+<div class="bars" aria-label="Reparto de la corriente"><div class="bar"><span>A · 3 Ah</span><i><b style="width:60%;background:var(--a)"></b></i><em>60 %</em></div><div class="bar"><span>B · 2 Ah</span><i><b style="width:40%;background:var(--b)"></b></i><em>40 %</em></div></div>
+<dl><dt>Resultado</dt><dd>5 Ah que se vacían a la vez. La combinación más tolerante, si son de la misma química y están sanas.</dd></dl></article>
+<article class="card"><div class="tags"><span class="tag tp">Paralelo</span><span class="tag">Distinta resistencia</span><span class="v mid">Con cuidado</span></div>
+<h3>Una de 30 mΩ y otra de 60 mΩ</h3>
+<dl><dt>Qué pasa</dt><dd>Al principio la de 30 mΩ da dos tercios de la corriente. Se vacía antes, su tensión baja y la otra toma el relevo.</dd>
+<dt>Resultado</dt><dd>La de menor resistencia se lleva los picos y se calienta más. Al quitar la carga, circula corriente entre ellas hasta que se igualan.</dd>
+<dt>Solución</dt><dd>Cableado simétrico y en diagonal (<a href="#n5">nivel 5</a>), sin abusar de picos.</dd></dl></article>
+<article class="card"><div class="tags"><span class="tag tp">Paralelo</span><span class="tag">Distinta carga al unir</span><span class="v bad">Peligroso al conectar</span></div>
+<h3>Una a 4,1 V y otra a 3,5 V</h3>
+<dl><dt>Qué pasa</dt><dd>Al unirlas, la llena descarga sobre la vacía: 0,6 V ÷ (0,03 + 0,03) Ω = 10 A, sin ningún aparato conectado.</dd>
+<dt>Resultado</dt><dd>Chispazo, conectores picados, calor. Con baterías grandes, muchísimo más.</dd>
+<dt>Solución</dt><dd>Igualar antes, o unir con una resistencia de precarga. Pruébalo en el simulador de precarga, más abajo.</dd></dl></article>
+<article class="card"><div class="tags"><span class="tag ts">Serie</span><span class="tag">Distinta carga</span><span class="v mid">Se arregla balanceando</span></div>
+<h3>Iguales, pero una al 90 % y otra al 60 %</h3>
+<dl><dt>Qué pasa</dt><dd>La más vacía llega antes al mínimo al descargar; la más llena, antes al máximo al cargar.</dd>
+<dt>Resultado</dt><dd>Solo usas el «hueco» común, y en serie nadie lo corrige solo.</dd>
+<dt>Solución</dt><dd>Es justo lo que resuelve el <a href="#n6">balanceo</a>.</dd></dl></article>
+<article class="card"><div class="tags"><span class="tag">Serie o paralelo</span><span class="tag">Química, tensión o edad distintas</span><span class="v bad">Nunca</span></div>
+<h3>Litio con plomo, 12 V con 6 V, nueva con vieja</h3>
+<dl><dt>Qué pasa</dt><dd>Cada química tiene sus límites: lo que para una es «lleno» para otra es «sobrecargado». En paralelo, tensiones distintas son un cortocircuito a cámara lenta.</dd>
+<dt>Ejemplo cotidiano</dt><dd>Pilas AA nuevas con gastadas en un mando: la gastada se vacía, las nuevas la fuerzan al revés y acaba soltando líquido corrosivo.</dd></dl></article>
+</div>
+
+<h3 class="gap">Simulador: dos baterías</h3>
+<p>Elige el montaje, cambia la capacidad, la resistencia o la carga de cada una, y mira qué pasa. Empieza por los ejemplos.</p>
+<div class="pre" role="group" aria-label="Ejemplos">
+<button data-p="iguales">Dos iguales</button><button data-p="cap">Serie: menos capacidad</button><button data-p="res">Serie: más resistencia</button><button data-p="sinbms">Serie sin protección: descarga</button><button data-p="carga">Serie sin protección: carga</button><button data-p="par">Paralelo: distinta carga al unir</button><button data-p="parr">Paralelo: distinta resistencia</button>
+</div>
+<div class="sim">
+<div class="panel">
+<div class="seg" role="radiogroup" aria-label="Conexión"><input type="radio" name="conn" id="cs" value="serie" checked><label for="cs">En serie</label><input type="radio" name="conn" id="cpar" value="paralelo"><label for="cpar">En paralelo</label></div>
+<div class="seg" role="radiogroup" aria-label="Qué hacemos"><input type="radio" name="dir" id="dd" value="des" checked><label for="dd">Descargar</label><input type="radio" name="dir" id="dc" value="car"><label for="dc">Cargar</label></div>
+<div class="rng"><div><label for="cur">Corriente del aparato o cargador</label><output id="oCur"></output></div><input type="range" id="cur" min="0" max="10" step="0.5" value="2"></div>
+<label class="chk"><input type="checkbox" id="prot" checked> Protección por celda (BMS)</label>
+<div class="bat a"><h4>Batería A</h4>
+<div class="rng"><div><label for="aQ">Capacidad</label><output id="oaQ"></output></div><input type="range" id="aQ" min="0.5" max="5" step="0.1" value="3"></div>
+<div class="rng"><div><label for="aR">Resistencia interna</label><output id="oaR"></output></div><input type="range" id="aR" min="10" max="300" step="5" value="30"></div>
+<div class="rng"><div><label for="aS">Carga inicial</label><output id="oaS"></output></div><input type="range" id="aS" min="0" max="100" step="1" value="100"></div></div>
+<div class="bat b"><h4>Batería B</h4>
+<div class="rng"><div><label for="bQ">Capacidad</label><output id="obQ"></output></div><input type="range" id="bQ" min="0.5" max="5" step="0.1" value="3"></div>
+<div class="rng"><div><label for="bR">Resistencia interna</label><output id="obR"></output></div><input type="range" id="bR" min="10" max="300" step="5" value="30"></div>
+<div class="rng"><div><label for="bS">Carga inicial</label><output id="obS"></output></div><input type="range" id="bS" min="0" max="100" step="1" value="100"></div></div>
+</div>
+<div>
+<div class="verdict" id="verdict" aria-live="polite"></div>
+<div class="scroll"><table class="st"><thead><tr><th></th><th class="num" style="color:var(--a)">Batería A</th><th class="num" style="color:var(--b)">Batería B</th></tr></thead><tbody id="stats"></tbody></table></div>
+<div class="legend"><span><i></i>Batería A</span><span class="lb"><i></i>Batería B</span></div>
+<div class="ch"><h4>Tensión en bornes de cada batería (V)</h4><div class="fig"><svg id="chV" aria-label="Gráfica de tensión"></svg></div>
+<h4>Carga de cada batería (%)</h4><div class="fig"><svg id="chS" aria-label="Gráfica de carga"></svg></div>
+<h4>Corriente por cada batería (A)</h4><p class="sm">Positiva = la batería se descarga; negativa = se carga.</p><div class="fig"><svg id="chI" aria-label="Gráfica de corriente"></svg></div></div>
+</div>
+</div>
+<p class="sm" style="margin-top:14px">Modelo simplificado de celdas de litio (curva típica de 3,0 a 4,2 V, resistencia fija, sin temperatura). La carga se para al 100 % como si el cargador hiciera su fase final de tensión constante. Sirve para ver tendencias, no para diseñar.</p>
+
+<h3 class="gap">Simulador: unir dos baterías en paralelo y la resistencia de precarga</h3>
+<p>Cuando unes dos baterías con tensiones distintas, la corriente solo la limitan sus resistencias internas y los cables. Una resistencia de precarga en medio deja que se igualen despacio; cuando la diferencia es pequeña, se puentea. Lo mismo se hace al conectar una batería grande a un controlador de motor, porque sus condensadores vacíos son como una batería a 0 V.</p>
+<div class="sim">
+<div class="panel">
+<div class="rng"><div><label for="s6a">Tensión de A</label><output id="s6ao"></output></div><input type="range" id="s6a" min="3" max="4.2" step="0.01" value="4.1"></div>
+<div class="rng"><div><label for="s6b">Tensión de B</label><output id="s6bo"></output></div><input type="range" id="s6b" min="3" max="4.2" step="0.01" value="3.5"></div>
+<div class="rng"><div><label for="s6r">Resistencia interna de cada una</label><output id="s6ro"></output></div><input type="range" id="s6r" min="10" max="200" step="5" value="30"></div>
+<div class="rng"><div><label for="s6p">Resistencia de precarga</label><output id="s6po"></output></div><input type="range" id="s6p" min="0" max="8" step="1" value="0"></div>
+<label class="chk"><input type="checkbox" id="s6x" checked> Puentear la resistencia cuando la diferencia baje de 0,05 V</label>
+<div class="tiles"><div><b id="s6k">—</b><span>pico de corriente</span></div><div><b id="s6w">—</b><span>pico en la resistencia</span></div><div><b id="s6t">—</b><span>hasta quedar a 10 mV</span></div><div><b id="s6e">—</b><span>energía perdida en calor</span></div></div>
+</div>
+<div class="box">
+<svg class="dr" viewBox="0 0 480 240" role="img" aria-label="Dos baterías unidas con resistencia de precarga">
+<use href="#cell" x="60" y="40" width="70" height="166" style="color:#5b8ff0"/><use href="#cell" x="350" y="40" width="70" height="166" style="color:#f08a1c"/>
+<text id="t6a" class="cv" x="95" y="135">4,10 V</text><text id="t6b" class="cv" x="385" y="135">3,50 V</text>
+<path class="wr" d="M95 40V20H170M310 20H385V40M95 206V228H385V206"/>
+<path id="t6res" class="wr" d="M170 20l6-10 10 20 10-20 10 20 10-20 10 20 10-20 6 10"/>
+<path class="wr" d="M242 20H310"/>
+<path id="t6br" class="wr" d="M170 20V52H306V20" style="stroke:var(--b);stroke-dasharray:6 6"/>
+<text id="t6rl" class="dls" x="240" y="80" text-anchor="middle" style="font-size:21px">precarga</text>
+<text id="t6il" class="dl" x="240" y="150" text-anchor="middle" style="fill:var(--hot);font-size:24px">pico</text>
+</svg>
+<div class="ch"><h4>Corriente entre las dos (A)</h4><div class="fig"><svg id="s6g1" aria-label="Corriente de igualación"></svg></div>
+<h4>Tensión de cada una (V)</h4><div class="fig"><svg id="s6g2" aria-label="Tensiones"></svg></div>
+<div class="legend"><span><i></i>Batería A</span><span class="lb"><i></i>Batería B</span></div></div>
+</div>
+</div>
+
+<h3 id="diodos" class="gap">Soluciones con diodo</h3>
+<p>Un diodo es una válvula antirretorno: deja pasar la corriente en un sentido y la bloquea en el otro. Puesto a la salida de cada batería, impide que una cargue a la otra. A cambio, se queda con una parte de la tensión (la <strong>caída</strong>) y la convierte en calor.</p>
+<div class="g2">
+<div class="card"><h3>En paralelo: un diodo por batería («OR» de diodos)</h3>
+<svg class="dr" viewBox="0 0 480 270" role="img" aria-label="Dos baterías en paralelo, cada una con un diodo hacia el aparato">
+<use href="#cell" x="40" y="70" width="66" height="156" style="color:#5b8ff0"/><use href="#cell" x="170" y="70" width="66" height="156" style="color:#f08a1c"/>
+<path class="wr" d="M73 70V30H390V100M203 70V30M73 226V250H390V180"/>
+<g fill="var(--ink)" stroke="var(--ink)" stroke-width="3"><path d="M58 58H88L73 38Z"/><path d="M58 37H88" fill="none"/><path d="M188 58H218L203 38Z"/><path d="M188 37H218" fill="none"/></g>
+<rect class="cbox" x="340" y="100" width="100" height="80" rx="10"/><text class="dls" x="390" y="146" text-anchor="middle" style="font-size:21px">aparato</text>
+<text class="dls" x="73" y="264" text-anchor="middle">A</text><text class="dls" x="203" y="264" text-anchor="middle">B</text>
+</svg>
+<p>Suministra la que tenga más tensión. Cuando se igualan, se reparten la corriente. Ninguna puede meter corriente en la otra.</p></div>
+<div class="card"><h3>En serie: un diodo de derivación por celda («bypass»)</h3>
+<svg class="dr" viewBox="0 80 480 190" role="img" aria-label="Tres celdas en serie, cada una con un diodo en antiparalelo">
+<path class="wr" d="M30 135H450"/>
+<path class="wr" d="M45 135V205H165V135M180 135V205H300V135M315 135V205H435V135"/>
+<path d="M30 135H180V205H300V135H450" fill="none" stroke="var(--hot)" stroke-width="5" stroke-dasharray="9 7"/>
+<g class="cbox"><rect x="60" y="112" width="90" height="46" rx="8"/><rect x="195" y="112" width="90" height="46" rx="8"/><rect x="330" y="112" width="90" height="46" rx="8"/></g>
+<g class="dls" text-anchor="middle"><text x="105" y="141">− +</text><text x="240" y="141">vacía</text><text x="375" y="141">− +</text></g>
+<g fill="var(--ink)" stroke="var(--ink)" stroke-width="3"><path d="M95 190V220L115 205Z"/><path d="M116 190V220" fill="none"/><path d="M230 190V220L250 205Z"/><path d="M251 190V220" fill="none"/><path d="M365 190V220L385 205Z"/><path d="M386 190V220" fill="none"/></g>
+<text class="dls" x="240" y="250" text-anchor="middle" style="fill:var(--hot)">la corriente rodea la celda vacía</text>
+</svg>
+<p>En uso normal cada diodo está bloqueado. Si una celda se agota y las demás siguen empujando, el diodo conduce y limita la inversión de polaridad a unas décimas de voltio.</p></div>
+</div>
+
+<h3 style="margin-top:28px">Ventajas e inconvenientes</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Solución</th><th>Caída típica</th><th>Ventajas</th><th>Inconvenientes</th><th>Para qué</th></tr></thead><tbody>
+<tr><td><strong>Diodo de silicio</strong> en cada rama</td><td>0,7–1 V</td><td>Muy barato y robusto, aguanta bastante tensión inversa, casi sin fuga.</td><td>Pierde mucha tensión y potencia, necesita disipador, impide cargar por el mismo cable.</td><td>Tensiones altas y corrientes pequeñas.</td></tr>
+<tr><td><strong>Diodo Schottky</strong> en cada rama</td><td>0,3–0,6 V</td><td>Barato, sencillo, rápido, unas dos veces menos pérdida que el de silicio.</td><td>Sigue calentando (a 10 A, unos 5 W), fuga inversa que crece con la temperatura, impide cargar por el mismo cable.</td><td>Baterías de respaldo, packs de 12 V o más.</td></tr>
+<tr><td><strong>Diodo ideal</strong> (MOSFET con controlador)</td><td>0,02–0,1 V</td><td>Pérdidas mínimas, casi sin calor, bloquea el retorno igual que un diodo.</td><td>Más caro y complejo, necesita tensión para funcionar, un solo MOSFET no corta en el sentido directo (su diodo interno conduce).</td><td>Corrientes altas y packs de pocas celdas.</td></tr>
+<tr><td><strong>Diodo de derivación</strong> en serie</td><td>0,3–0,7 V (solo al actuar)</td><td>Evita una inversión fuerte de la celda agotada y mantiene el circuito si una se abre.</td><td>No evita la sobredescarga ni la sobrecarga; si falla en corto, cortocircuita su celda; su fuga descarga poco a poco.</td><td>Paneles solares, NiMH, aplicaciones espaciales. En litio no sustituye al BMS.</td></tr>
+</tbody></table></div>
+<div class="g2" style="margin-top:16px">
+<div class="card"><h3>Lo que el diodo sí arregla</h3><ul><li>La corriente de una batería a otra al unirlas o en reposo.</li><li>El chispazo al juntar baterías con distinta carga (la llena no puede volcarse en la vacía).</li><li>Que una rama en cortocircuito arrastre a las demás.</li><li>Mezclar baterías de distinta capacidad, o incluso distinta química, para alimentar un aparato.</li></ul></div>
+<div class="card"><h3>Lo que no arregla</h3><ul><li>No balancea las celdas en serie.</li><li>No sustituye al BMS ni a los fusibles: un diodo averiado suele quedar en corto, y no avisa.</li><li>No permite cargar: cada batería necesita su cargador o su propio camino de carga.</li><li>No reparte bien la corriente: manda la de más tensión.</li><li>Entre celdas sueltas de un grupo en paralelo no compensa; se usa entre packs enteros.</li></ul></div>
+</div>
+
+<h3 id="dbms" style="margin-top:28px">¿Y usar un diodo en lugar de un BMS?</h3>
+<p>Hay quien monta un pack de litio con un diodo «de protección» y sin BMS. <strong>No protege la batería:</strong> un diodo solo decide el sentido de la corriente. No mide la tensión de ninguna celda ni puede cortar cuando algo va mal.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Peligro</th><th>¿Lo evita un diodo?</th><th>Qué pasa</th><th>Quién lo evita</th></tr></thead><tbody>
+<tr><td><strong>Sobrecarga</strong></td><td>No</td><td>En el camino de carga deja pasar igual. En serie, una celda puede superar 4,2 V aunque el total parezca correcto.</td><td>BMS, y cargador adecuado.</td></tr>
+<tr><td><strong>Sobredescarga</strong></td><td>No</td><td>La corriente de descarga va en el sentido permitido: la celda baja hasta donde la lleve el aparato.</td><td>BMS con corte por celda.</td></tr>
+<tr><td><strong>Cortocircuito o exceso de corriente</strong></td><td>No</td><td>El diodo conduce, se sobrecalienta y suele fallar quedando en corto.</td><td>Fusible y BMS.</td></tr>
+<tr><td><strong>Temperatura</strong></td><td>No</td><td>No la mide; además él mismo calienta.</td><td>BMS con sensor.</td></tr>
+<tr><td><strong>Desequilibrio en serie</strong></td><td>No</td><td>Cada ciclo las celdas pueden separarse más sin que nadie lo vea.</td><td>Balanceador.</td></tr>
+<tr><td><strong>Que una batería cargue a otra</strong></td><td>Sí</td><td>Es para lo único que sirve aquí.</td><td>Diodo o diodo ideal.</td></tr>
+</tbody></table></div>
+<p><strong>El truco de los diodos para limitar la carga</strong> (varios en serie en paralelo con cada celda, para que conduzcan hacia 4,2 V) tampoco sirve: la tensión a la que conducen cambia con la corriente y con la temperatura, empiezan a conducir poco a poco y pueden ir vaciando la celda. Para eso hacen falta un circuito con referencia de tensión y, además, un corte.</p>
+<p>Si usas diodos, que sean <strong>además</strong> del BMS: primero cada pack con su protección y su fusible, y después el diodo para unir packs.</p>
+
+<h3 class="gap">Simulador: dos baterías en paralelo, con y sin diodo</h3>
+<p>Dos baterías alimentan un aparato que pide una corriente constante. Cambia el tipo de unión y compara. La tabla calcula las cuatro opciones a la vez.</p>
+<div class="sim">
+<div class="panel">
+<div class="ctl"><label for="s11m">Unión<select id="s11m"><option value="0">Directa, sin diodo</option><option value="1" selected>Diodo Schottky</option><option value="2">Diodo de silicio</option><option value="3">Diodo ideal (MOSFET)</option></select></label>
+<label for="s11n">Cada batería es<select id="s11n"><option value="1" selected>1 celda (3,7 V)</option><option value="4">4 en serie (14,8 V)</option><option value="13">13 en serie (48 V)</option></select></label></div>
+<div class="rng"><div><label for="s11i">Corriente del aparato</label><output id="s11io"></output></div><input type="range" id="s11i" min="0.5" max="10" step="0.5" value="4"></div>
+<div class="bat a"><h4>Batería A</h4>
+<div class="rng"><div><label for="s11sa">Carga inicial</label><output id="s11sao"></output></div><input type="range" id="s11sa" min="30" max="100" step="1" value="100"></div>
+<div class="rng"><div><label for="s11ra">Resistencia por celda</label><output id="s11rao"></output></div><input type="range" id="s11ra" min="15" max="150" step="5" value="30"></div></div>
+<div class="bat b"><h4>Batería B</h4>
+<div class="rng"><div><label for="s11sb">Carga inicial</label><output id="s11sbo"></output></div><input type="range" id="s11sb" min="30" max="100" step="1" value="60"></div>
+<div class="rng"><div><label for="s11rb">Resistencia por celda</label><output id="s11rbo"></output></div><input type="range" id="s11rb" min="15" max="150" step="5" value="45"></div></div>
+</div>
+<div>
+<div class="tiles"><div><b id="s11k1">—</b><span>A · B al empezar</span></div><div><b id="s11k2">—</b><span>perdido en los diodos al empezar</span></div><div><b id="s11k3">—</b><span>autonomía</span></div></div>
+<div class="verdict" id="s11v" aria-live="polite" style="margin-top:12px"></div>
+<div class="ch"><h4>Corriente de cada batería (A)</h4><p class="sm">Negativa = la batería se está cargando a costa de la otra.</p><div class="fig"><svg id="s11g" aria-label="Corriente de cada batería"></svg></div>
+<div class="legend"><span><i></i>Batería A</span><span class="lb"><i></i>Batería B</span></div></div>
+</div>
+</div>
+<div class="scroll"><table class="stack"><thead><tr><th>Unión</th><th class="num">Autonomía</th><th class="num">Energía al aparato</th><th class="num">Perdido en diodos</th><th class="num">Máxima carga de una a otra</th></tr></thead><tbody id="s11t"></tbody></table></div>
+<p class="sm" style="margin-top:14px">Celdas de 3 Ah. Caídas supuestas: Schottky 0,32 V + 20 mΩ; silicio 0,70 V + 30 mΩ; diodo ideal 0,02 V como mínimo u 8 mΩ. Se para cuando el aparato recibe menos de 2,8 V por celda. No incluye fugas ni temperatura. Los valores reales dependen del componente: mira su hoja de datos.</p>
+</div></section>
+
+<section class="sec" id="n5"><div class="in">
+<span class="lvl">Nivel 5</span>
+<h2>Montar bien: cableado, fusibles y BMS</h2>
+<p class="lead">Las celdas pueden ser perfectas y el pack salir mal por cómo se unen. Los cables y las barras también tienen resistencia, y eso reparte la corriente de forma desigual.</p>
+<h3>Simulador: en paralelo, ¿por dónde saco los cables?</h3>
+<p>Un grupo de celdas en paralelo unidas por dos barras (arriba la del +, abajo la del −). Cada tramo de barra entre celda y celda tiene una pequeña resistencia. Si sacas el + y el − por el mismo lado, las celdas de ese lado trabajan más. Si los sacas en diagonal, todas recorren el mismo camino.</p>
+<div class="sim">
+<div class="panel">
+<div class="seg" role="radiogroup" aria-label="Salida de cables"><input type="radio" name="s7m" id="s7a" value="same" checked><label for="s7a">Mismo lado</label><input type="radio" name="s7m" id="s7b" value="diag"><label for="s7b">En diagonal</label></div>
+<div class="rng"><div><label for="s7n">Celdas en paralelo</label><output id="s7no"></output></div><input type="range" id="s7n" min="2" max="10" step="1" value="6"></div>
+<div class="rng"><div><label for="s7r">Resistencia de cada celda</label><output id="s7ro"></output></div><input type="range" id="s7r" min="10" max="100" step="5" value="30"></div>
+<div class="rng"><div><label for="s7b2">Resistencia de cada tramo de barra</label><output id="s7bo"></output></div><input type="range" id="s7b2" min="0.5" max="20" step="0.5" value="4"></div>
+<div class="rng"><div><label for="s7i">Corriente total</label><output id="s7io"></output></div><input type="range" id="s7i" min="1" max="60" step="1" value="30"></div>
+<div class="verdict" id="s7v" style="margin:0"></div>
+</div>
+<div class="box"><svg class="dr" id="s7d" role="img" aria-label="Grupo de celdas en paralelo con barras"></svg>
+<div class="cur" id="s7c"></div></div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div class="card"><h3>Reglas de buen montaje</h3><ul><li>Primero grupos en paralelo, luego grupos en serie (xSyP).</li><li>Salidas del grupo en diagonal; barras gruesas y cortas; mismas longitudes.</li><li>Tira de níquel con soldadura por puntos, o portapilas de calidad. Nunca soldador directamente sobre la celda.</li><li>Fusible principal y, en packs grandes, fusible por celda o rama.</li><li>Aislante en el + de cada celda (el borde del + está muy cerca del −), termorretráctil y sujeción.</li></ul></div>
+<div class="card"><h3>El BMS, por dentro</h3><p>Es el cerebro del pack. Mide la tensión de cada grupo en serie, la corriente (con una resistencia de medida llamada shunt) y la temperatura (con sensores NTC). Si algo sale de sus límites, abre unos interruptores electrónicos (MOSFET) y corta. Además, balancea.</p><p class="sm">No todos los BMS hacen todo: algunos solo protegen, otros también balancean; algunos cortan la carga y la descarga por separado.</p></div>
+</div>
+<div class="box" style="margin-top:18px">
+<svg class="dr" viewBox="0 0 440 300" role="img" aria-label="Esquema de un BMS con cuatro celdas en serie">
+<g id="bmsCells"></g>
+<path class="wr" d="M30 68V262H90M130 262H170M250 262H420M340 68H360M390 68H420"/>
+<rect x="360" y="58" width="30" height="20" rx="3" fill="var(--pan)" stroke="var(--ink)" stroke-width="3"/><text class="dls" x="375" y="102" text-anchor="middle">fusible</text>
+<rect x="90" y="250" width="40" height="24" rx="3" fill="var(--pan)" stroke="var(--ink)" stroke-width="3"/><text class="dls" x="110" y="296" text-anchor="middle">shunt</text>
+<rect x="170" y="248" width="80" height="28" rx="4" fill="var(--ink)"/><text x="210" y="267" text-anchor="middle" style="fill:var(--bg);font:700 15px Barlow,sans-serif">MOSFET</text>
+<circle cx="420" cy="68" r="7" class="ink"/><circle cx="420" cy="262" r="7" class="ink"/><text class="dl" x="420" y="44" text-anchor="middle">P+</text><text class="dl" x="420" y="294" text-anchor="middle">P−</text>
+<rect x="24" y="150" width="322" height="62" rx="10" class="bms"/><text class="dl" x="185" y="178" text-anchor="middle">BMS</text><text class="dls" x="185" y="200" text-anchor="middle">mide cada celda · balancea · corta</text>
+<path d="M110 250V212M210 248V212" stroke="var(--b)" stroke-width="2" stroke-dasharray="4 4"/>
+<circle cx="148" cy="96" r="7" fill="var(--hot)"/><path d="M148 103V150" stroke="var(--hot)" stroke-width="2"/><text class="dls" x="156" y="132" style="fill:var(--hot)">NTC</text>
+</svg>
+<p class="sm" style="margin:6px 0 0">Cables naranjas: tomas de balanceo, una en cada unión (4 celdas en serie → 5 cables). El negativo pasa por el shunt y los MOSFET antes de llegar al terminal P−.</p>
+</div>
+</div></section>
+
+<section class="sec" id="n6"><div class="in">
+<span class="lvl">Nivel 6</span>
+<h2>Balanceo (o rebalanceo): qué es y por qué importa</h2>
+<p>Ni siquiera dos celdas «iguales» lo son del todo. Cada una se autodescarga un poco distinto, las del centro del pack están más calientes y envejecen a ritmos diferentes. En paralelo esto se corrige solo. <strong>En serie no:</strong> la diferencia se queda y puede crecer ciclo a ciclo.</p>
+<p>Si nadie la corrige, primero baja la capacidad útil del pack (solo usas el hueco común) y después, lo grave, una celda acaba pasando de su máximo al cargar o de su mínimo al descargar. <strong>Balancear es volver a poner todas las celdas (o grupos en paralelo) al mismo estado de carga.</strong></p>
+<div class="pv">
+<div class="card pc"><h3>Balanceo pasivo</h3>
+<svg class="dr" viewBox="0 0 300 170" role="img" aria-label="Balanceo pasivo: resistencia en paralelo con la celda"><rect x="30" y="40" width="70" height="110" rx="10" fill="var(--a)"/><rect x="52" y="30" width="26" height="12" rx="3" fill="#c3c8cf"/><text class="cv" x="65" y="102">4,20</text>
+<path class="wr" d="M65 30V14H200V50M200 120V160H65V150"/><path class="wr" d="M200 50l-12 6 24 10-24 10 24 10-24 10 24 10-12 6"/><path class="wr" d="M200 112v8"/>
+<text class="dls" x="220" y="80">resistencia</text><text class="dls" x="220" y="100">+ interruptor</text><path d="M244 120c10 10 0 20 10 30M262 120c10 10 0 20 10 30" fill="none" stroke="var(--hot)" stroke-width="3" stroke-linecap="round"/><text class="dls" x="226" y="165" style="fill:var(--hot)">calor</text></svg>
+<p>Cuando una celda va más llena que las demás, el BMS conecta una resistencia sobre ella y quema el sobrante, normalmente al final de la carga.</p>
+<dl><dt>A favor</dt><dd>Sencillo, barato, lo llevan casi todos los BMS.</dd><dt>En contra</dt><dd>Desperdicia energía y es lento: decenas o cientos de miliamperios.</dd></dl></div>
+<div class="card pc"><h3>Balanceo activo</h3>
+<svg class="dr" viewBox="0 0 300 170" role="img" aria-label="Balanceo activo: un condensador lleva carga de una celda a otra"><rect x="20" y="40" width="70" height="110" rx="10" fill="var(--a)"/><rect x="42" y="30" width="26" height="12" rx="3" fill="#c3c8cf"/><text class="cv" x="55" y="102">4,20</text>
+<rect x="210" y="40" width="70" height="110" rx="10" fill="var(--b)"/><rect x="232" y="30" width="26" height="12" rx="3" fill="#c3c8cf"/><text class="cv" x="245" y="102">4,05</text>
+<path d="M136 70v40M164 70v40" stroke="var(--ink)" stroke-width="5"/><path class="wr" d="M90 90H136M164 90H210"/><text class="dls" x="150" y="134" text-anchor="middle">condensador</text>
+<path d="M104 54h92" stroke="var(--b)" stroke-width="3" marker-end="url(#ar)"/><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--b)"/></marker></defs></svg>
+<p>En lugar de quemar, traslada carga de las celdas más llenas a las más vacías con condensadores, bobinas o un transformador.</p>
+<dl><dt>A favor</dt><dd>Rápido (del orden de amperios), aprovecha la energía y puede trabajar también en descarga.</dd><dt>En contra</dt><dd>Más caro y complejo; también pierde algo en cada traslado.</dd></dl></div>
+</div>
+<h3 style="margin-top:12px">Simulador: un pack de 4 celdas en serie a lo largo de los ciclos</h3>
+<p>Cuatro celdas con capacidades y autodescargas un poco distintas. En cada ciclo: se descarga hasta que la primera celda llega a vacía, reposa unos días, se carga hasta que la primera llega a llena y, si hay balanceo, se balancea una hora. La gráfica compara las tres opciones a la vez.</p>
+<div class="sim">
+<div class="panel">
+<div class="rng"><div><label for="s8c">Diferencia de capacidad entre celdas</label><output id="s8co"></output></div><input type="range" id="s8c" min="0" max="10" step="0.5" value="4"></div>
+<div class="rng"><div><label for="s8s">Diferencia de autodescarga</label><output id="s8so"></output></div><input type="range" id="s8s" min="0" max="3" step="0.1" value="1"></div>
+<div class="rng"><div><label for="s8d">Días de reposo entre ciclos</label><output id="s8do"></output></div><input type="range" id="s8d" min="1" max="30" step="1" value="7"></div>
+<div class="rng"><div><label for="s8b">Corriente del balanceo pasivo</label><output id="s8bo"></output></div><input type="range" id="s8b" min="10" max="200" step="10" value="50"></div>
+<div class="tiles"><div><b id="s8r0">—</b><span>sin balanceo, ciclo 300</span></div><div><b id="s8r1">—</b><span>pasivo, ciclo 300</span></div><div><b id="s8r2">—</b><span>activo, ciclo 300</span></div></div>
+</div>
+<div class="box ch">
+<h4 style="margin-top:0">Capacidad útil del pack en cada ciclo (Ah)</h4>
+<div class="fig"><svg id="s8g" aria-label="Capacidad útil frente a ciclos"></svg></div>
+<div class="legend"><span class="lh"><i></i>Sin balanceo</span><span><i></i>Pasivo</span><span class="lb"><i></i>Activo (1 A)</span><span><i style="border-top:2px dotted var(--mut)"></i>Celda más pequeña</span></div>
+<h4>Cómo quedan las celdas al terminar la carga</h4>
+<div class="seg" role="radiogroup" aria-label="Modo a inspeccionar" style="margin-bottom:10px"><input type="radio" name="s8m" id="s8m0" value="0" checked><label for="s8m0">Sin balanceo</label><input type="radio" name="s8m" id="s8m1" value="1"><label for="s8m1">Pasivo</label><input type="radio" name="s8m" id="s8m2" value="2"><label for="s8m2">Activo</label></div>
+<div class="rng"><div><label for="s8k">Ciclo</label><output id="s8ko"></output></div><input type="range" id="s8k" min="0" max="300" step="1" value="300"></div>
+<svg class="dr" id="s8bars" viewBox="0 0 400 230" role="img" aria-label="Carga de cada celda al final de la carga"></svg>
+</div>
+</div>
+<div class="g2" style="margin-top:22px">
+<div class="card"><h3>Arriba o abajo</h3><p><strong>Balanceo arriba:</strong> todas llegan llenas a la vez. Lo más habitual, y lo que hace casi cualquier BMS. <strong>Balanceo abajo:</strong> todas llegan vacías a la vez; se ve en algunos packs caseros de LiFePO₄ que se cargan sin llegar al tope.</p><p class="note" style="margin:0"><strong>Ojo:</strong> el balanceo corrige diferencias de <em>carga</em>, no de <em>capacidad</em>. En el simulador, la línea de puntos es el techo: el pack nunca dará más que su celda más pequeña.</p></div>
+<div class="card"><h3>Cómo balancear a mano</h3><ul><li>Cargador de modelismo con conector de balanceo: un cable por cada unión.</li><li>Cargar cada celda o grupo por separado hasta la misma tensión.</li><li>Antes de montar: todas en paralelo unas horas, tras igualarlas aproximadamente.</li><li>Para saber si hace falta: al terminar la carga, mide cada grupo. Si unos difieren claramente de otros (como orientación, más de unas centésimas de voltio), toca balancear. Si uno se descompensa una y otra vez, tiene una celda mala.</li></ul></div>
+</div>
+</div></section>
+
+<section class="sec" id="n7"><div class="in">
+<span class="lvl">Nivel 7</span>
+<h2>Experto: medir, estimar y diagnosticar</h2>
+<p class="lead">La resistencia interna real no es un solo número. Tiene una parte instantánea y otra que tarda en aparecer, y eso explica por qué dos medidores dan valores distintos y por qué la tensión «se recupera» al soltar la carga.</p>
+<h3>Simulador: prueba de pulso para medir la resistencia interna</h3>
+<p>Modelo de Thévenin de primer orden: la fuente E, una resistencia instantánea R0 (contactos, electrolito) y una pareja R1–C1 que representa los procesos lentos (reacción en los electrodos y difusión). Se aplica un pulso de corriente y se mira la tensión.</p>
+<div class="sim">
+<div class="panel">
+<div class="rng"><div><label for="s9a">R0, parte instantánea</label><output id="s9ao"></output></div><input type="range" id="s9a" min="5" max="100" step="1" value="25"></div>
+<div class="rng"><div><label for="s9b">R1, parte lenta</label><output id="s9bo"></output></div><input type="range" id="s9b" min="0" max="100" step="1" value="20"></div>
+<div class="rng"><div><label for="s9t">Constante de tiempo R1·C1</label><output id="s9to"></output></div><input type="range" id="s9t" min="1" max="60" step="1" value="8"></div>
+<div class="rng"><div><label for="s9i">Corriente del pulso</label><output id="s9io"></output></div><input type="range" id="s9i" min="1" max="20" step="0.5" value="5"></div>
+<div class="rng"><div><label for="s9p">Duración del pulso</label><output id="s9po"></output></div><input type="range" id="s9p" min="2" max="60" step="1" value="20"></div>
+<div class="tiles"><div><b id="s9r0">—</b><span>salto instantáneo ÷ I</span></div><div><b id="s9r1">—</b><span>caída al final ÷ I</span></div></div>
+</div>
+<div class="box">
+<svg class="dr" viewBox="0 0 480 190" role="img" aria-label="Modelo de Thévenin de una celda">
+<path class="wr" d="M50 70V40H90M150 40H200M200 40V20H320V40M200 40V60H320V40M320 40H420M50 130V160H420"/>
+<circle cx="50" cy="100" r="28" fill="var(--bg)" stroke="var(--ink)" stroke-width="4"/><text class="dl" x="50" y="106" text-anchor="middle">E</text>
+<path class="wr" d="M90 40l6-10 8 20 8-20 8 20 8-20 8 20 6-10"/><text class="dls" x="120" y="74" text-anchor="middle">R0</text>
+<rect x="232" y="12" width="56" height="16" rx="3" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/><text class="dls" x="260" y="104" text-anchor="middle">R1 ∥ C1</text>
+<path d="M252 50v20M268 50v20" stroke="var(--ink)" stroke-width="4"/><path class="wr" d="M232 60h20M268 60h20" style="stroke-width:3"/>
+<circle cx="420" cy="40" r="7" class="ink"/><circle cx="420" cy="160" r="7" class="ink"/><text class="dls" x="410" y="106" text-anchor="end">bornes</text>
+</svg>
+<div class="ch"><h4>Tensión en bornes durante el pulso (V)</h4><div class="fig"><svg id="s9g" aria-label="Respuesta al pulso"></svg></div>
+<p class="sm">Reposo 5 s, pulso, reposo. El salto vertical al empezar y al soltar es R0; la curva lenta es R1–C1.</p></div>
+</div>
+</div>
+<div class="g2" style="margin-top:24px">
+<div class="card"><h3>Por qué los medidores no coinciden</h3><p>Los medidores de «impedancia a 1 kHz» van tan rápido que solo ven R0. La «resistencia DC» (DCIR) se mide con un pulso de varios segundos y ve R0 + parte de R1, así que siempre sale mayor. Para comparar celdas entre sí vale cualquiera, pero siempre con el mismo método, a la misma temperatura y con la misma carga.</p></div>
+<div class="card"><h3>Estimar el estado de carga</h3><ul><li><strong>Por tensión en reposo:</strong> fiable en litio NMC si la celda ha reposado; casi inútil en el tramo plano del LiFePO₄.</li><li><strong>Contando culombios:</strong> integrar la corriente que entra y sale. Preciso a corto plazo, pero acumula error; hay que recalibrar al llenar o vaciar del todo.</li><li><strong>Combinando ambos:</strong> los BMS buenos mezclan las dos cosas con un modelo como el de arriba y un filtro (por ejemplo, de Kalman).</li></ul></div>
+<div class="card"><h3>Estado de salud (SoH)</h3><p>Con el uso, la capacidad baja y la resistencia sube. Se suele dar por terminada una celda para uso exigente cuando queda en torno al 70–80 % de su capacidad original o su resistencia se ha doblado. En un pack en serie, la primera celda que envejece arrastra a todas: por eso se mide celda a celda.</p></div>
+<div class="card"><h3>Cómo envejece por dentro</h3><ul><li><strong>Capa SEI:</strong> una película que crece sobre el grafito y se va comiendo litio. Más rápido con calor y con la celda guardada muy llena.</li><li><strong>Litio metálico (plating):</strong> al cargar rápido o con frío, el litio se queda en la superficie del grafito; pierde capacidad y puede formar puntas que atraviesen el separador.</li><li><strong>Desgaste del cátodo:</strong> grietas por los ciclos de hinchado y deshinchado, peor con descargas muy profundas y tensiones altas.</li></ul><p class="sm">Guardar el litio a media carga y fresco alarga su vida.</p></div>
+<div class="card"><h3>El embalamiento térmico, en cadena</h3><p>Una celda se calienta (por corto interno, sobrecarga o calor externo), sus reacciones internas desprenden más calor, el separador se funde, el corto se hace total y el cátodo libera oxígeno que alimenta el fuego. Si no se corta a tiempo, la celda calienta a sus vecinas y la cadena salta de una a otra. Fusibles, separación entre celdas, buena ventilación y un BMS con temperatura sirven para cortar esa cadena pronto.</p></div>
+<div class="card"><h3>Conectar a un controlador o inversor</h3><p>Los controladores de motor e inversores llevan condensadores grandes a la entrada. Vacíos, son como una batería a 0 V: al conectar, chispazo enorme que pica conectores y estresa el pack. Se usa un circuito de precarga (resistencia y después contactor), igual que en el simulador del nivel 4.</p></div>
+</div>
+
+<h3 id="sN" class="gap">Simulador: N celdas en paralelo</h3>
+<p>Varias celdas en paralelo comparten la tensión V, y la carga pide una potencia constante P. Cada una tiene su tensión interna E<sub>i</sub>(z<sub>i</sub>) (curva de litio NMC), su capacidad Q<sub>i</sub> y su resistencia R<sub>i</sub>, que sube un poco cerca de vacía. El simulador integra las ecuaciones hasta el corte a 2,5 V y después deja el grupo 5 minutos en reposo.</p>
+<div class="note tip eqs">
+<var>I<sub>i</sub></var> = (<var>E<sub>i</sub></var> − <var>V</var>) / <var>R<sub>i</sub></var> &nbsp;·&nbsp; <var>V</var> = (Σ <var>E<sub>i</sub></var>/<var>R<sub>i</sub></var> − <var>I</var>) / Σ 1/<var>R<sub>i</sub></var> &nbsp;·&nbsp; d<var>z<sub>i</sub></var>/d<var>t</var> = −<var>I<sub>i</sub></var> / <var>Q<sub>i</sub></var><br>
+Al conectar: <var>I<sub>i</sub></var>/<var>I</var> = (1/<var>R<sub>i</sub></var>) / Σ 1/<var>R<sub>j</sub></var> &nbsp;·&nbsp; Después: <var>I<sub>i</sub></var>/<var>I</var> = <var>Q<sub>i</sub></var> / Σ <var>Q<sub>j</sub></var> &nbsp;·&nbsp; Desfase: <var>E<sub>i</sub></var> − <var>V</var> = <var>I</var>·<var>R<sub>i</sub>Q<sub>i</sub></var> / Σ <var>Q<sub>j</sub></var><br>
+Modos: <var>L</var><b>x</b> = λ (<var>Q</var>/<var>E′</var>) <b>x</b>, con <var>L</var> = diag(<var>g</var>) − <var>g g</var><sup>T</sup>/<var>G</var>, <var>g<sub>i</sub></var> = 1/<var>R<sub>i</sub></var>: un modo λ = 0 (la descarga común) y N − 1 que decaen con τ<sub>k</sub> = 1/λ<sub>k</sub>.
+</div>
+<div class="pre" role="group" aria-label="Ejemplos de celdas"><button data-n="lig">Ligeramente distintas</button><button data-n="ig">Todas iguales</button><button data-n="vie">Una envejecida</button><button data-n="rq">R·Q iguales</button></div>
+<div class="sim">
+<div class="panel">
+<div class="rng"><div><label for="nN">Celdas en paralelo</label><output id="nNo"></output></div><input type="range" id="nN" min="2" max="6" step="1" value="3"></div>
+<div class="rng"><div><label for="nP">Potencia de la carga</label><output id="nPo"></output></div><input type="range" id="nP" min="5" max="60" step="1" value="30"></div>
+<div class="ncel" id="nC"></div>
+</div>
+<div>
+<div class="tiles"><div><b id="nT">—</b><span>hasta el corte</span></div><div><b id="nE">—</b><span>energía entregada</span></div><div><b id="nTau">—</b><span>constantes de tiempo</span></div><div><b id="nD">—</b><span>máx. diferencia de carga</span></div></div>
+<div class="verdict" id="nV" style="margin-top:12px" aria-live="polite"></div>
+<div class="scroll"><table class="stack ntab"><thead><tr><th>Celda</th><th class="num">R·Q</th><th class="num">Reparto al conectar</th><th class="num">Reparto teórico final</th><th class="num">Reparto simulado a mitad</th><th class="num">Desfase a mitad</th><th class="num">Calor</th></tr></thead><tbody id="nTb"></tbody></table></div>
+<div class="legend" id="nL"></div>
+<div class="ch"><h4>Corriente de cada celda (A)</h4><div class="fig"><svg id="nG1" aria-label="Corrientes de las celdas"></svg></div>
+<h4>Estado de carga respecto a la media (%)</h4><div class="fig"><svg id="nG2" aria-label="Diferencias de estado de carga"></svg></div>
+<h4>En reposo tras el corte: corriente entre celdas (mA)</h4><p class="sm">Positiva = la celda entrega carga a las demás.</p><div class="fig"><svg id="nG3" aria-label="Corrientes de recirculación"></svg></div></div>
+</div>
+</div>
+<p class="sm" style="margin-top:14px">Integración con paso de 0,5 s. Los modos se calculan linealizando a mitad de descarga (pendiente de la curva ≈ 0,6 V por unidad de carga).</p>
+</div></section>
+
+<section class="sec" id="seguridad"><div class="in">
+<h2>Seguridad: por qué importa y qué no hacer nunca</h2>
+<p class="lead">Una batería de litio guarda mucha energía en poco sitio. Si se le escapa de golpe, lo hace como calor, gas inflamable y fuego difícil de apagar.</p>
+<div class="risk">
+<div class="card"><h3>Cortocircuito</h3><p>Una sola 18650 puede dar decenas de amperios; un pack, muchísimos más. Herramientas aisladas, sin anillos ni reloj, terminales tapados y montar siempre con el pack desconectado.</p></div>
+<div class="card"><h3>Sobrecarga</h3><p>Por encima de su máximo (unos 4,2 V Li-ion, 3,65 V LiFePO₄) se deposita litio metálico y puede empezar el embalamiento térmico. En serie, sin vigilar cada celda, pasa sin que la tensión total lo delate.</p></div>
+<div class="card"><h3>Sobredescarga</h3><p>Por debajo de su mínimo la celda se daña y al recargarla puede formar cortocircuitos internos. Una celda de litio que ha pasado mucho tiempo por debajo de unos 2 V, mejor reciclarla.</p></div>
+<div class="card"><h3>Paralelo sin fusibles</h3><p>Si una celda hace corto interno, todas las demás vacían su energía en ella.</p></div>
+<div class="card"><h3>Unir con tensiones distintas</h3><p>En paralelo, chispazo y corrientes enormes. Iguala antes o usa precarga.</p></div>
+<div class="card"><h3>Temperatura</h3><p>No cargues litio por debajo de 0 °C ni muy caliente.</p></div>
+<div class="card"><h3>Soldar sobre la celda</h3><p>El calor del soldador la daña por dentro. Soldadura por puntos con tira de níquel o portapilas.</p></div>
+<div class="card"><h3>Plomo-ácido</h3><p>Al cargar desprende hidrógeno: lugar ventilado y nada de chispas cerca. Dos de 12 V en serie: iguálalas y cárgalas por separado antes de unirlas.</p></div>
+<div class="card"><h3>Si algo va mal</h3><p>Si una batería se hincha, humea, chisporrotea o huele raro: desconéctala solo si puedes hacerlo sin riesgo, apártate y no la toques. Si hay fuego, llama al 112. Carga siempre vigilando, sobre superficie que no arda y con el cargador adecuado a la química y al número de celdas.</p></div>
+</div>
+</div></section>
+
+<section class="sec" id="paso"><div class="in">
+<h2>Paso a paso: montar un pack sin sustos</h2>
+<ol class="steps">
+<li><div><strong>Decide qué necesitas.</strong>La tensión la pide el aparato: eso te dice cuántas en serie (S). La autonomía, cuántas en paralelo (P). Usa el constructor del nivel 2.</div></li>
+<li><div><strong>Compra celdas iguales.</strong>Mismo modelo, fabricante y lote, y nuevas. Desconfía de celdas recicladas sin medir o con capacidades imposibles en la etiqueta.</div></li>
+<li><div><strong>Mide cada celda.</strong>Tensión en reposo, capacidad (con un cargador analizador) y resistencia interna, siempre con el mismo método. Apunta los valores en la celda.</div></li>
+<li><div><strong>Empareja.</strong>Reparte las celdas para que cada grupo en paralelo sume la misma capacidad, mezclando las de un poco más con las de un poco menos.</div></li>
+<li><div><strong>Iguala la tensión antes de unir.</strong>Cárgalas al mismo valor, o júntalas a través de una resistencia hasta que la diferencia sea mínima.</div></li>
+<li><div><strong>Monta primero los grupos en paralelo y luego ponlos en serie.</strong>Soldadura por puntos o portapilas, barras gruesas, salidas en diagonal.</div></li>
+<li><div><strong>Pon un BMS adecuado.</strong>Para tu química, tu número de celdas en serie y tu corriente. Conecta los cables de balanceo en el orden que diga su manual, con el pack principal desconectado.</div></li>
+<li><div><strong>Protege y aísla.</strong>Fusible principal (y por rama si puedes), aislante en los + de las celdas, termorretráctil y sujeción.</div></li>
+<li><div><strong>Primera carga vigilada.</strong>Con el cargador correcto. Al final, mide la tensión de cada grupo: deben estar muy parecidas. Si no, balancea.</div></li>
+<li><div><strong>Si vas a un controlador o inversor, precarga.</strong>Resistencia de precarga antes de cerrar el interruptor principal.</div></li>
+<li><div><strong>Revisa de vez en cuando.</strong>Si un grupo se descompensa una y otra vez, tiene una celda mala: cámbiala por una emparejada.</div></li>
+</ol>
+</div></section>
+
+<section class="sec chu" id="chuleta"><div class="in">
+<h2>La chuleta</h2>
+<ul>
+<li><strong>Serie</strong> suma voltios; los Ah son los de la más débil. Necesita protección por celda y balanceo.</li>
+<li><strong>Paralelo</strong> suma Ah; los voltios no cambian. Se iguala solo, pero se conecta con la misma tensión y con fusibles.</li>
+<li><strong>Energía total</strong> (Wh) = la misma en los dos montajes.</li>
+<li><strong>Resistencia interna:</strong> cuanta más corriente, más tensión perdida y más calor.</li>
+<li><strong>En serie manda la peor:</strong> menos capacidad o más resistencia = menos autonomía y más riesgo para ella.</li>
+<li><strong>Nunca mezcles</strong> química, tensión, modelo, edad ni estado de carga.</li>
+<li><strong>Litio:</strong> cada celda siempre entre su mínimo y su máximo.</li>
+<li><strong>Balancear</strong> iguala la carga, no la capacidad.</li>
+<li><strong>Packs grandes:</strong> primero paralelo, luego serie; salidas en diagonal.</li>
+<li><strong>Unir cosas con tensiones distintas:</strong> precarga.</li>
+</ul>
+<p class="foot">Valores típicos y orientativos; los simuladores usan modelos simplificados. Consulta siempre la hoja de datos de tus celdas y el manual de tu BMS y tu cargador.</p>
+</div></section>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<section class="sec" id="mat"><div class="in">
+<h2>Las matemáticas, completas</h2>
+<p>Todos los desarrollos que hay detrás de los simuladores, del modelo de una celda a la estabilidad. Las hipótesis son las mismas en todo: sin temperatura ni envejecimiento.</p>
+<h3>0. Símbolos y modelo</h3>
+<p>Cada celda es una fuente <span class="tx">E(z)</span> que depende del estado de carga <span class="tx">z\in[0,1]</span>, en serie con una resistencia <span class="tx">R</span>. <span class="tx">Q</span> es la capacidad en culombios (Ah × 3600), <span class="tx">I>0</span> es descarga y la prima indica pendiente: <span class="tx">E^{\prime}(z)=dE/dz</span>.</p>
+<div class="tex">V=E(z)-R\,I\qquad\qquad \frac{dz}{dt}=-\frac{I}{Q}\qquad\Rightarrow\qquad z(t)=z_0-\frac1Q\int_0^t I\,dt</div>
+<p>La curva de los simuladores es una tabla interpolada linealmente. Aquí se desarrolla con ella en general o, para integrar a mano, con una recta.</p>
+<h3>1. Serie</h3>
+<p>La corriente es la misma en todas y las tensiones se suman:</p>
+<div class="tex">V=\sum_k E(z_k)-I\sum_k R_k\qquad\qquad z_k(t)=z_{k0}-\frac{I\,t}{Q_k}</div>
+<p>Con corriente constante, el pack se para cuando se vacía la primera:</p>
+<div class="tex">t_{\text{fin}}\simeq\min_k\frac{z_{k0}\,Q_k}{I}</div>
+<h3>2. Paralelo en un instante</h3>
+<p>La tensión es común y las corrientes se suman:</p>
+<div class="tex">I_k=\frac{E_k-V}{R_k},\qquad \sum_k I_k=I\quad\Rightarrow\quad V=\underbrace{\frac{\sum_k E_k/R_k}{\sum_k 1/R_k}}_{E_{eq}}-\underbrace{\frac{1}{\sum_k 1/R_k}}_{R_{eq}}I</div>
+<h3>3. Una celda que alimenta una potencia constante</h3>
+<div class="tex">P=V\,I=(E-RI)\,I\quad\Rightarrow\quad RI^2-EI+P=0</div>
+<div class="tex">I=\frac{E-\sqrt{\Delta}}{2R},\qquad V=\frac{E+\sqrt{\Delta}}{2},\qquad \Delta=E^2-4RP</div>
+<p>Se toma el signo menos porque al hacer <span class="tx">R\to0</span> debe quedar <span class="tx">I=P/E</span>. Solo hay solución si <span class="tx">\Delta\ge0</span>, es decir:</p>
+<div class="tex">P\le P_{\max}=\frac{E^2}{4R}</div>
+<p>En ese límite la tensión se hunde (bifurcación silla-nodo). La ecuación diferencial es de primer orden y autónoma:</p>
+<div class="tex">\frac{dz}{dt}=-\frac{E(z)-\sqrt{E(z)^2-4R(z)P}}{2R(z)\,Q}</div>
+<p>Se separan variables. Como <span class="tx">1/I=V/P</span>:</p>
+<div class="tex">T=\int_{z_f}^{z_0}\frac{Q}{I}\,dz=\frac{Q}{P}\int_{z_f}^{z_0}V(z)\,dz</div>
+<p>El corte llega cuando <span class="tx">V=V_c</span>, donde <span class="tx">I=P/V_c</span>:</p>
+<div class="tex">E(z_f)=V_c+\frac{R\,P}{V_c}</div>
+<p><strong>Cómo crece la corriente.</strong> Se deriva la ecuación de segundo grado respecto al tiempo:</p>
+<div class="tex">R'\dot z\,I^2+2RI\dot I-E'\dot z\,I-E\dot I=0</div>
+<div class="tex">\dot I\,(2RI-E)=\dot z\,I\,(E'-R'I),\qquad 2RI-E=-\sqrt\Delta,\qquad \dot z=-\frac IQ</div>
+<div class="tex">\frac{dI}{dt}=\frac{(E'-R'I)\,I^2}{Q\sqrt\Delta}</div>
+<h3>4. Solución cerrada con curva lineal y R constante</h3>
+<p>Con <span class="tx">E=E_0+kz</span>, <span class="tx">dz=dE/k</span> y <span class="tx">a^2=4RP</span>:</p>
+<div class="tex">T=\frac{Q}{2Pk}\int_{E_f}^{E_1}\left(E+\sqrt{E^2-a^2}\right)dE</div>
+<div class="tex">T=\frac{Q}{2Pk}\left[\frac{E^2}{2}+\frac{E\sqrt{E^2-a^2}}{2}-\frac{a^2}{2}\ln\!\left(E+\sqrt{E^2-a^2}\right)\right]_{E_f}^{E_1}</div>
+<p><strong>Ejemplo:</strong> 3 Ah (10 800 C), 10 W, 40 mΩ y <span class="tx">E=3{,}4+0{,}8z</span>, de lleno a vacío. La tensión nunca baja de 3,0 V antes de vaciarse, así que <span class="tx">E_f=3{,}4</span> V y <span class="tx">E_1=4{,}2</span> V:</p>
+<div class="tex">T=\frac{10800}{2\cdot10\cdot0{,}8}\,(15{,}547-9{,}641)\approx 3986\ \text{s}=66{,}4\ \text{min}</div>
+<p>Coincide con la integración numérica paso a paso. Para estimar sin logaritmos, a primer orden en R:</p>
+<div class="tex">T\approx\frac{Q\,\bar E}{P}-\frac{Q\,R\,\Delta z}{\bar E}=4104-114=3990\ \text{s}</div>
+<h3>5. Modelo dinámico con un condensador (Thévenin)</h3>
+<p>Para reproducir la respuesta lenta a un pulso se añade una rama R₁∥C₁:</p>
+<div class="tex">V=E(z)-R_0I-v_1,\qquad C_1\frac{dv_1}{dt}=I-\frac{v_1}{R_1}</div>
+<p>Con un escalón de corriente desde el reposo, y <span class="tx">\tau_1=R_1C_1</span>:</p>
+<div class="tex">v_1(t)=IR_1\left(1-e^{-t/\tau_1}\right),\qquad R_0=\frac{\Delta V_{\text{instantáneo}}}{I}</div>
+<h3>6. Dos celdas en paralelo en el tiempo</h3>
+<p>Se define la diferencia <span class="tx">u=E_A-E_B</span>. De <span class="tx">E_A-R_AI_A=E_B-R_BI_B</span> y <span class="tx">I_A+I_B=I</span>:</p>
+<div class="tex">I_A=\frac{R_BI+u}{R_A+R_B},\qquad I_B=\frac{R_AI-u}{R_A+R_B}</div>
+<p>Regla de la cadena. La curva es la misma para las dos; se evalúa en el punto de cada una:</p>
+<div class="tex">\frac{dE_i}{dt}=E'(z_i)\,\frac{dz_i}{dt}=-E'(z_i)\,\frac{I_i}{Q_i}</div>
+<p>Como están muy juntas, <span class="tx">E'(z_A)\approx E'(z_B)=E'</span>. Restando y sustituyendo:</p>
+<div class="tex">\frac{du}{dt}=-\frac{u}{\tau}+F,\quad \tau=\frac{R_A+R_B}{E'\left(\frac1{Q_A}+\frac1{Q_B}\right)},\quad F=\frac{E'I}{R_A+R_B}\left(\frac{R_A}{Q_B}-\frac{R_B}{Q_A}\right)</div>
+<div class="tex">u(t)=u^*+(u_0-u^*)\,e^{-t/\tau},\qquad u^*=F\tau=I\,\frac{R_AQ_A-R_BQ_B}{Q_A+Q_B}</div>
+<p>Sustituyendo u* en las corrientes, el reparto estacionario solo depende de las capacidades:</p>
+<div class="tex">I_A=I\,\frac{Q_A}{Q_A+Q_B},\qquad I_B=I\,\frac{Q_B}{Q_A+Q_B}</div>
+<p><strong>Ejemplo:</strong> 3,00 Ah y 30 mΩ con 2,85 Ah y 36 mΩ, <span class="tx">E'=0{,}6</span> V e I = 5,5 A dan <span class="tx">\tau\approx580</span> s y <span class="tx">u^*\approx-12</span> mV, un 2 % de diferencia de carga.</p>
+<h3>7. Igualar dos baterías (precarga)</h3>
+<p>Sin consumo (<span class="tx">I=0</span>) y con una resistencia <span class="tx">R_p</span> entre ellas:</p>
+<div class="tex">i(t)=\frac{\Delta V_0}{R_A+R_B+R_p}\,e^{-t/\tau},\qquad \tau=\frac{R_A+R_B+R_p}{E'\left(\frac1{Q_A}+\frac1{Q_B}\right)}</div>
+<p>El calor total no depende de la resistencia, que solo decide el pico y el tiempo:</p>
+<div class="tex">W=\int_0^\infty (R_A+R_B+R_p)\,i^2\,dt=\frac12\,C_{eq}\,\Delta V_0^2,\qquad C_i=\frac{Q_i}{E'},\quad C_{eq}=\frac{C_AC_B}{C_A+C_B}</div>
+<h3>8. N celdas en paralelo</h3>
+<p>Con las conductancias <span class="tx">g_i=1/R_i</span> y <span class="tx">G=\sum g_i</span>:</p>
+<div class="tex">V=\frac{\sum g_jE_j-I}{G},\qquad I_i=g_i\,(E_i-V)</div>
+<div class="tex">C\,\frac{d\mathbf E}{dt}=-L\,\mathbf E-\frac{\mathbf g}{G}\,I,\qquad C=\operatorname{diag}\!\left(\frac{Q_i}{E'}\right),\quad L=\operatorname{diag}(\mathbf g)-\frac{\mathbf g\,\mathbf g^{T}}{G}</div>
+<p>Los tiempos propios salen del problema de autovalores generalizado:</p>
+<div class="tex">L\,\mathbf x=\lambda\,C\,\mathbf x,\qquad \tau_k=\frac1{\lambda_k}</div>
+<p>L y C son simétricas, L semidefinida positiva y C definida positiva: los λ son reales y no negativos. Hay uno nulo (la descarga común) y N − 1 modos que decaen sin oscilar. En régimen estacionario, <span class="tx">I_i=I\,Q_i/\sum Q_j</span>.</p>
+<h3>9. Con diodos</h3>
+<p>Modelando la caída como <span class="tx">V_D=V_0+r_d\,i</span>, cada rama solo conduce en un sentido:</p>
+<div class="tex">i_k=\max\!\left(0,\ \frac{E_k-V_0-V}{R_k+r_d}\right),\qquad \sum_k i_k(V)=I</div>
+<p>La suma decrece con V, así que la solución es única (el simulador la busca por bisección). Con A más cargada, B no empieza a aportar hasta que:</p>
+<div class="tex">I>\frac{E_A-E_B}{R_A+r_d}</div>
+<p>La potencia perdida y el rendimiento son:</p>
+<div class="tex">P_D=\sum_k V_D(i_k)\,i_k,\qquad \eta=\frac{VI}{VI+P_D}\approx\frac{V}{V+V_D}</div>
+<h3>10. Balanceo pasivo</h3>
+<p>Para quitar un exceso de carga <span class="tx">\Delta Q</span> con una resistencia <span class="tx">R_b</span>:</p>
+<div class="tex">I_b=\frac{V}{R_b},\qquad t=\frac{\Delta Q}{I_b},\qquad W\approx V\,\Delta Q</div>
+<h3>11. Estabilidad con un convertidor (L, C y potencia constante)</h3>
+<div class="tex">L\,\frac{di}{dt}=E-Ri-v,\qquad C\,\frac{dv}{dt}=i-\frac{P}{v}</div>
+<div class="tex">J=\begin{pmatrix}-R/L & -1/L\\ 1/C & P/(Cv^{*2})\end{pmatrix},\quad \operatorname{tr}J=\frac{P}{Cv^{*2}}-\frac RL,\quad \det J=\frac{1-RP/v^{*2}}{LC}</div>
+<p>Con <span class="tx">\det J>0</span>, el equilibrio se vuelve inestable y aparece una oscilación (bifurcación de Hopf) cuando la traza es positiva:</p>
+<div class="tex">\frac{L}{RC}>\frac{v^{*2}}{P}</div>
+</div></section>

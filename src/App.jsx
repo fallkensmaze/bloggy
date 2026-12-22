@@ -46,6 +46,7 @@ const ShieldingPage = lazy(() => import('./pages/ShieldingPage'))
 const VimQuest = lazy(() => import('./pages/VimQuest'))
 const MorseRunner = lazy(() => import('./pages/MorseRunner'))
 const LineasTransmision = lazy(() => import('./pages/LineasTransmision'))
+const CursoBaterias = lazy(() => import('./pages/CursoBaterias'))
 
 function App() {
   return (
@@ -86,6 +87,7 @@ function App() {
         <Route path="dosimetria-pelicula" element={<FilmDosimetry />} />
         <Route path="analizador-mcc" element={<MccAnalyzer />} />
         <Route path="cursos/lineas-transmision" element={<Suspense fallback={<p role="status">Abriendo el curso…</p>}><LineasTransmision /></Suspense>} />
+        <Route path="cursos/baterias" element={<Suspense fallback={<p role="status">Abriendo el curso…</p>}><CursoBaterias /></Suspense>} />
       </Route>
       <Route path="/admin" element={<Admin />} />
       <Route path="/quiz-creator" element={<QuizCreator />} />
