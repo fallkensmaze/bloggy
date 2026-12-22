@@ -199,13 +199,12 @@ export function proposeCylinder(series) {
   if (firstSlice < 0) { firstSlice = 0; lastSlice = depth - 1 }
   const frame = series.volume[Math.floor((firstSlice + lastSlice) / 2)]
   let peak = 0; for (const v of frame) peak = Math.max(peak, v)
-  let xmin = cols, xmax = -1, ymin = rows, ymax = -1
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (frame[y * cols + x] > 0.35 * peak) {
-    xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y)
-  }
-  const cx = xmax >= xmin ? (xmin + xmax) / 2 : (cols - 1) / 2
-  const cy = ymax >= ymin ? (ymin + ymax) / 2 : (rows - 1) / 2
-  const radiusMm = xmax >= xmin ? Math.min((xmax - xmin + 1) * sx, (ymax - ymin + 1) * sy) / 2 : Math.min(cols * sx, rows * sy) / 3
+  // Centroide y radio equivalente por área: el ruido o la camilla fuera del maniquí no ensanchan el cilindro.
+  let area = 0, sumX = 0, sumY = 0
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (frame[y * cols + x] > 0.35 * peak) { area++; sumX += x; sumY += y }
+  const cx = area ? sumX / area : (cols - 1) / 2
+  const cy = area ? sumY / area : (rows - 1) / 2
+  const radiusMm = area ? Math.sqrt(area * sx * sy / Math.PI) : Math.min(cols * sx, rows * sy) / 3
   return { cx, cy, radiusMm, firstSlice, lastSlice, radialMarginMm: 10, axialMarginMm: 10 }
 }
 

@@ -219,13 +219,28 @@ export function GammaWorkspace({ mode }) {
     }
     return next
   }
+  // Barrido de esferas automático, en un worker. Complementario: no rellena el dato del protocolo ni el veredicto.
+  function sweepTomography(series, cylinder) {
+    const config = { cylinder, diametersMm: [10, 20, 30, 40, 50, 60], stride: 2, centerMode: 'per-diameter', notes: 'Barrido automático con cilindro propuesto, sin revisar' }
+    return new Promise(resolve => {
+      const task = new Worker(new URL('../utils/tomoUniformity.worker.js', import.meta.url), { type: 'module' })
+      const done = result => { task.terminate(); resolve(result) }
+      task.onmessage = ({ data }) => {
+        if (data.type === 'result') done({ ...data.result, sourceWarnings: series.warnings, manualSpheres: [] })
+        else if (data.type === 'error') done(null)
+      }
+      task.onerror = () => done(null)
+      task.postMessage({ series, config })
+    })
+  }
   async function prepareTomography(buffer) {
     try {
       const tomoSeries = await loadTomoDicomSeries([{ arrayBuffer: async () => buffer }])
       const cylinder = proposeCylinder(tomoSeries)
       const cursor = [Math.round(cylinder.cx), Math.round(cylinder.cy), Math.floor((cylinder.firstSlice + cylinder.lastSlice) / 2)]
       let maximum = 0; for (const frame of tomoSeries.volume) for (const v of frame) maximum = Math.max(maximum, v)
-      return { tomoSeries, tomoError: '', reportImages: captureTomoReportViews(tomoSeries, cursor, maximum || 1, cylinder) }
+      return { tomoSeries, tomoError: '', reportImages: captureTomoReportViews(tomoSeries, cursor, maximum || 1, cylinder),
+        tomoQuantitative: await sweepTomography(tomoSeries, cylinder) }
     } catch (e) { return { tomoSeries: null, tomoError: e.message, reportImages: [] } }
   }
   async function setType(entry, type) {
@@ -324,8 +339,8 @@ export function GammaWorkspace({ mode }) {
         {monthly && <button disabled={busy || !batch.valid || !referenceMatches} onClick={useReference}>Restablecer tolerancias del Excel · Sala 1</button>}
         {!monthly && <button disabled={!records.length || pending || busy} onClick={exportResults}>Descargar resultados JSON</button>}</div>
       {monthly && <details className="gamma-reference"><summary>Tolerancias del Excel · Sala 1 · 2026</summary>
-        <p className="gamma-hint">{MONTHLY_REFERENCE_SOURCE}. Se precargan al reconocer la cámara 1660 en adquisiciones de 2026. Puedes revisar los límites de cada archivo; las condiciones de adquisición requieren tu confirmación.</p>
-        {entries.length > 0 && !referenceMatches && <p className="gamma-warning">El lote no coincide por completo con Sala 1 (1660), año 2026. Revisa las tolerancias para el equipo y periodo cargados.</p>}
+        <p className="gamma-hint">{MONTHLY_REFERENCE_SOURCE}. Se precargan al reconocer las cámaras 1660 o 1685 en adquisiciones de 2026. Puedes revisar los límites de cada archivo; las condiciones de adquisición requieren tu confirmación.</p>
+        {entries.length > 0 && !referenceMatches && <p className="gamma-warning">El lote no coincide por completo con las cámaras 1660 o 1685, año 2026. Revisa las tolerancias para el equipo y periodo cargados.</p>}
         <div className="gamma-table-scroll"><table><thead><tr><th>Prueba</th><th>Criterio del Excel</th><th>Celdas</th></tr></thead><tbody>{MONTHLY_REFERENCE_ROWS.map(r => <tr key={r.type}><td>{r.label}</td><td>{r.criterion}</td><td>{r.cells}</td></tr>)}</tbody></table></div>
         <p className="gamma-hint">Se comparan los valores sin redondear. COR: los resúmenes calculan 1,1988 mm; las hojas mensuales muestran 1,2 mm. La correspondencia integral/diferencial sigue las hojas mensuales y «Resumen mensuales».</p>
       </details>}

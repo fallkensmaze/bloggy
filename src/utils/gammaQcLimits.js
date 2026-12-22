@@ -3,6 +3,8 @@ import { getLimitProfile } from './nemaAlgorithms.js'
 
 // Only the supplied monthly tolerance cells are transcribed, never historical results.
 export const MONTHLY_REFERENCE_ID = 'sala01-2026'
+// El Excel es el de la 1660; la 1685 usa los mismos límites.
+export const MONTHLY_CAMERAS = ['1660', '1685']
 export const MONTHLY_REFERENCE_SOURCE = 'QC.Sala-01.2026.xlsx · Sala 1 · N.S. 1660 · Resumen mensuales'
 export const MONTHLY_LIMITS = {
   uniformity: { DUcfov: 2.5, DUufov: 2.7, IUcfov: 2.9, IUufov: 3.7 },
@@ -22,9 +24,10 @@ export function matchesMonthlyReference(image) {
   const serial = String(m.serial || '').trim()
   const station = String(m.station || '').trim().toUpperCase().replace(/[\s_-]/g, '')
   // A conflicting serial must not be hidden by a familiar station name.
-  if (serial && serial !== '1660') return false
-  if (/^SYMBIA\d+$/.test(station) && station !== 'SYMBIA1660') return false
-  return m.acquiredAt?.startsWith('2026-') && (serial === '1660' || station === 'SYMBIA1660') || false
+  if (serial && !MONTHLY_CAMERAS.includes(serial)) return false
+  if (/^SYMBIA\d+$/.test(station) && !MONTHLY_CAMERAS.includes(station.slice(6))) return false
+  if (serial && /^SYMBIA\d+$/.test(station) && station !== `SYMBIA${serial}`) return false
+  return m.acquiredAt?.startsWith('2026-') && (MONTHLY_CAMERAS.includes(serial) || MONTHLY_CAMERAS.some(c => station === `SYMBIA${c}`)) || false
 }
 
 export function gammaUniformityProfile(options, detected) {

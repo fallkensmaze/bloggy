@@ -108,5 +108,8 @@ export function classifyGamma(image) {
   if (/resol/.test(label)) return 'resolution'
   if (/sensi/.test(label)) return 'sensitivity'
   if (/unif|flood/.test(label)) return 'uniformity'
+  // Flood intrínseco exportado sin nombre de serie: sin colimador en ningún frame. Propuesta editable.
+  if (/^(<series name>)?$/.test(label.trim()) && !image.imageType.includes('TOMO') && image.frameInfo?.length
+      && image.frameInfo.every(f => String(f.collimatorType).toUpperCase() === 'NONE')) return 'uniformity'
   return 'unknown'
 }

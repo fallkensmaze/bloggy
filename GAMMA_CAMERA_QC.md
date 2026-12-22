@@ -204,3 +204,9 @@ paradas de una misma serie se agrupan en una única entrada (`mergeCorStopEntrie
 análisis exige declarar en esa entrada el paso angular y el sentido de giro, que no
 figuran en esos DICOM; la declaración empieza vacía y no se hereda. Detalle en
 `COR_NEMA_ANALYSIS.md`.
+
+### Cambios 22-12-2026
+
+- Las tolerancias del Excel se precargan en SYMBIA1660 y SYMBIA1685.
+- Un flood sin nombre de serie y sin colimador se propone como uniformidad (editable).
+- La tomográfica lanza el barrido de esferas al cargar (10-60 mm, paso 2); no rellena el dato del protocolo ni el veredicto.
