@@ -1,6 +1,12 @@
 /* ===== Curso de baterías =====
    Comparte la base de cursos.css (.lt-course) y añade lo propio de los simuladores.
    Azul = batería A, naranja = batería B, rojo solo para peligro. */
+/* Ningún texto debe quedar en el negro por defecto del navegador sobre el fondo
+   oscuro. :where() no suma especificidad: cualquier color propio gana. */
+:where(.lt-course.bat-course) { color: var(--text-primary); }
+:where(.lt-course.bat-course) :where(h1, h2, h3, h4, p, li, dt, dd, th, td, label, output, summary, button, input, select, option) { color: var(--text-primary); }
+:where(.lt-course.bat-course) svg text { fill: var(--text-primary); }
+
 .lt-course.bat-course {
   --bg: var(--bg-secondary); --ink: var(--text-primary); --mut: var(--text-secondary); --line: var(--border);
   --pan: var(--bg-tertiary); --a: var(--accent-blue); --b: #d08770; --hot: #e08088;
