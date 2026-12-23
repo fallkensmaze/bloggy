@@ -39,6 +39,9 @@ function FloodImage({ result, data, window: span, label }) {
 }
 
 const METHODS = [
+  ['custom', 'Tu distancia, cos³', '#bf616a'],
+  ['customOblique', 'Tu distancia, cos³ + oblicuidad', '#5e81ac'],
+  ['customConsole', 'Tu distancia, como la consola', '#8fbcbb'],
   ['distance', 'Distancia fija, centro por imagen', '#d08770'],
   ['raw', 'Sin corregir', '#8a8f98'],
   ['fit', 'cos³ en todo el campo', '#88c0d0'],
@@ -142,14 +145,14 @@ function Trend({ files }) {
   )
 }
 
-async function analyzeFile(buffer, name) {
+async function analyzeFile(buffer, name, customMm) {
   const dicom = parseDICOM(buffer)
   if (!dicom.pixelSpacing) throw new Error('El DICOM no declara el tamaño de píxel.')
   if (dicom.rows < 256) throw new Error('No parece el flood: la matriz es demasiado pequeña.')
   const camera = await findCamera(dicom.stationName)
   const heads = dicom.frames.map((frame, index) => {
     const detector = dicom.frameInfo[index]?.detectorNumber ?? index + 1
-    return { detector, ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0], camera?.heads[detector - 1], camera?.distances[detector - 1]) }
+    return { detector, ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0], camera?.heads[detector - 1], camera?.distances[detector - 1], customMm) }
   })
   return { name, heads, camera: camera?.label ?? 'No reconocida', date: dicom.studyDate }
 }
@@ -187,9 +190,17 @@ export default function UniformidadDomo() {
   const [selected, setSelected] = useState(0)
   const [errors, setErrors] = useState([])
   const [busy, setBusy] = useState(false)
+  const [distance, setDistance] = useState('')
+  const [loaded, setLoaded] = useState([])
 
   const load = async (list) => {
     if (!list?.length) return
+    const customMm = distance === '' ? null : Number(distance)
+    if (customMm !== null && !(customMm >= 100 && customMm <= 3000)) {
+      setErrors(['La distancia debe estar entre 100 y 3000 mm.'])
+      return
+    }
+    setLoaded(list)
     setBusy(true)
     const done = []
     const failed = []
@@ -197,7 +208,7 @@ export default function UniformidadDomo() {
       try {
         const buffer = await file.arrayBuffer()
         await new Promise((resolve) => setTimeout(resolve, 0))
-        done.push(await analyzeFile(buffer, file.name))
+        done.push(await analyzeFile(buffer, file.name, customMm))
       } catch (error) {
         failed.push(`${file.name}: ${error.message}`)
       }
@@ -216,6 +227,14 @@ export default function UniformidadDomo() {
         <div className="page-icon"><i className="bi bi-brightness-high"></i></div>
         <h1 className="page-title">Uniformidad diaria con corrección del domo</h1>
         <p className="page-subtitle">Carga el flood diario: el fichero se analiza en tu navegador y no se envía a ningún sitio</p>
+      </div>
+
+      <div className="calc-card domo-card">
+        <label className="gamma-field">
+          <span>Distancia fuente-cristal concreta (mm), opcional. El centro se ajusta en cada imagen.</span>
+          <input className="dark-input" type="number" min="100" max="3000" step="1" placeholder="p. ej. 385" value={distance} onChange={(e) => setDistance(e.target.value)} />
+        </label>
+        {loaded.length > 0 && <div className="gamma-actions"><button type="button" disabled={busy} onClick={() => load(loaded)}>Recalcular con esta distancia</button></div>}
       </div>
 
       <label className="gamma-upload calc-card">

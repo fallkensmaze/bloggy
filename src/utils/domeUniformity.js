@@ -199,7 +199,7 @@ export async function findCamera(stationName) {
   return CAMERAS[[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('')] ?? null
 }
 
-export function analyzeDetector(frame, rows, cols, pixelMm, geometryMm = null, distanceMm = null) {
+export function analyzeDetector(frame, rows, cols, pixelMm, geometryMm = null, distanceMm = null, customMm = null) {
   const { img, h, w } = rebin(frame, rows, cols)
   const geometryData = geometry(h, w, pixelMm * BLOCK)
   const { ufov, cfov, whole } = geometryData
@@ -235,6 +235,12 @@ export function analyzeDetector(frame, rows, cols, pixelMm, geometryMm = null, d
   if (centred) {
     const params = [1, centred.fit.x0, centred.fit.y0, centred.fit.distance]
     methods.distance = { ...centred, curve: withModel(params, dome).curve }
+  }
+  if (customMm) {
+    methods.custom = withModel(fitDome(points, dome, customMm), dome)
+    methods.customOblique = withModel(fitDome(points, obliqueDome, customMm), obliqueDome)
+    const grid = consoleLike(frame, rows, cols, pixelMm, geometryData, customMm)
+    if (grid) methods.customConsole = { ...grid, curve: withModel([1, grid.fit.x0, grid.fit.y0, customMm], dome).curve }
   }
   if (geometryMm) methods.camera = withModel([1, geometryMm[1], geometryMm[2], geometryMm[0]], dome)
 
