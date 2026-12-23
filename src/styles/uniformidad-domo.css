@@ -1,0 +1,5 @@
+.domo-card { margin-bottom: 20px; line-height: 1.6; }
+.domo-card h2 { font-size: 1.15rem; margin: 0 0 14px; }
+.domo-card figure { margin: 18px 0; }
+.domo-card img { max-width: 100%; display: block; background: #fff; border-radius: 8px; }
+.domo-card figcaption { color: var(--text-muted); font-size: .8rem; margin-top: 8px; }

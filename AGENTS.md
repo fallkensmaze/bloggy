@@ -138,7 +138,7 @@ Routes inside `<Layout />` use the shared sidebar and mobile topbar:
 - `/decay-calculator` - radioactive decay
 - `/restricciones-lu177` - Lu-177 restrictions
 - `/uniformidad-gamma` - intrinsic gamma-camera uniformity
-- `/cursos/uniformidad-domo` - static walkthrough of uniformity from a daily flood (`src/pages/CursoDomo.jsx`, `src/content/uniformidad-domo.html`)
+- `/uniformidad-domo` - static walkthrough of uniformity from a daily flood (`src/pages/UniformidadDomo.jsx`, `src/content/uniformidad-domo.html`)
 - `/uniformidad-tomografica` - reconstructed SPECT uniformity with moving 3D spheres
 - `/centro-rotacion-spect` - SPECT center-of-rotation NEMA and 3D backprojection analysis
 - `/pet-nema-fraccionamiento` - PET NEMA image-quality phantom fill planning and timers
