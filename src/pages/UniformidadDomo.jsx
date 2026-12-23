@@ -5,7 +5,7 @@ import detector1 from '../assets/domo/detector1.png'
 import detector2 from '../assets/domo/detector2.png'
 import perfil1 from '../assets/domo/perfil1.png'
 import { parseDICOM } from '../utils/dicomParser'
-import { analyzeDetector, LIMITS } from '../utils/domeUniformity'
+import { analyzeDetector, findCamera, LIMITS } from '../utils/domeUniformity'
 import 'katex/dist/katex.min.css'
 import '../styles/gamma-qc.css'
 import '../styles/uniformidad-domo.css'
@@ -38,45 +38,128 @@ function FloodImage({ result, data, window: span, label }) {
   )
 }
 
-function Profile({ points }) {
-  const xs = points.map((p) => p.x)
-  const ys = points.flatMap((p) => [p.counts, p.model])
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-  const X = (x) => 10 + 580 * (x - x0) / (x1 - x0)
-  const Y = (y) => 190 - 180 * (y - y0) / (y1 - y0)
+const METHODS = [
+  ['raw', 'Sin corregir', '#8a8f98'],
+  ['fit', 'cos³ en todo el campo', '#88c0d0'],
+  ['oblique', 'cos³ + oblicuidad', '#b48ead'],
+  ['console', 'Parecido a la consola', '#ebcb8b'],
+  ['camera', 'Geometría fija de la cámara', '#a3be8c']
+]
+const present = (head) => METHODS.filter(([key]) => head.methods[key])
+
+function Legend({ items }) {
+  return <p className="domo-legend">{items.map(([key, label, color]) => <span key={key}><i style={{ background: color }} />{label}</span>)}</p>
+}
+
+function Bars({ head }) {
+  const methods = present(head).filter(([key]) => key !== 'raw')
+  return (
+    <div className="domo-pair">
+      {METRICS.map(([metric, label]) => {
+        const top = Math.max(LIMITS[metric], ...methods.map(([key]) => head.methods[key].values[metric])) * 1.18
+        const Y = (v) => 130 - 115 * v / top
+        const step = 280 / methods.length
+        return (
+          <figure key={metric}>
+            <svg viewBox="0 0 300 140" className="domo-profile" role="img" aria-label={`${label} por método`}>
+              {methods.map(([key, name, color], i) => {
+                const v = head.methods[key].values[metric]
+                return (
+                  <g key={key}>
+                    <rect x={12 + i * step} y={Y(v)} width={step * 0.7} height={130 - Y(v)} fill={color}><title>{name}</title></rect>
+                    <text x={12 + i * step + step * 0.35} y={Y(v) - 4} textAnchor="middle">{fmt(v)}</text>
+                  </g>
+                )
+              })}
+              <line x1="0" x2="300" y1={Y(LIMITS[metric])} y2={Y(LIMITS[metric])} className="domo-limit" />
+            </svg>
+            <figcaption>{label} (%), línea roja: {LIMITS[metric]} %</figcaption>
+          </figure>
+        )
+      })}
+    </div>
+  )
+}
+
+function Lines({ series, xLabels, caption }) {
+  const all = series.flatMap((s) => s.points.map((p) => p[1]))
+  const xs = series.flatMap((s) => s.points.map((p) => p[0]))
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...all) * 0.95, Math.max(...all) * 1.05]
+  const X = (x) => 30 + 560 * (x - x0) / (x1 - x0 || 1)
+  const Y = (y) => 190 - 180 * (y - y0) / (y1 - y0 || 1)
   return (
     <figure>
-      <svg viewBox="0 0 600 200" className="domo-profile" role="img" aria-label="Perfil horizontal central">
-        {points.map((p) => <circle key={p.x} cx={X(p.x)} cy={Y(p.counts)} r="2.5" />)}
-        <polyline points={points.map((p) => `${X(p.x)},${Y(p.model)}`).join(' ')} />
+      <svg viewBox="0 0 600 214" className="domo-profile" role="img" aria-label={caption}>
+        {series.map((s) => (s.dots
+          ? s.points.map(([x, y]) => <circle key={`${s.key}-${x}`} cx={X(x)} cy={Y(y)} r="2.5" />)
+          : <polyline key={s.key} style={{ stroke: s.color }} points={s.points.map(([x, y]) => `${X(x)},${Y(y)}`).join(' ')} />))}
+        <text x="0" y="12">{y1.toFixed(1)}</text>
+        <text x="0" y="190">{y0.toFixed(1)}</text>
+        {xLabels && <><text x="30" y="208">{xLabels[0]}</text><text x="590" y="208" textAnchor="end">{xLabels[1]}</text></>}
       </svg>
-      <figcaption>Perfil horizontal por el centro: cuentas (puntos) y domo ajustado (línea)</figcaption>
+      <figcaption>{caption}</figcaption>
     </figure>
   )
 }
 
-function analyzeFile(buffer, name) {
+function Profile({ head }) {
+  const methods = present(head).filter(([key]) => key !== 'raw')
+  const series = [
+    { key: 'counts', dots: true, points: head.profile.map((p) => [p.x, p.counts]) },
+    ...methods.map(([key, , color]) => ({ key, color, points: head.profile.map((p) => [p.x, head.methods[key].curve(p.x, p.y)]) }))
+  ]
+  return (
+    <>
+      <Lines series={series} caption="Perfil horizontal central: cuentas (puntos) y domo de cada método (líneas); x en mm" />
+      <Legend items={methods} />
+    </>
+  )
+}
+
+function Trend({ files }) {
+  const [metric, setMetric] = useState('iuCfov')
+  const [detector, setDetector] = useState(0)
+  const cameras = [...new Set(files.map((f) => f.camera))]
+  const [camera, setCamera] = useState(cameras[0])
+  const chosen = files.filter((f) => f.camera === (cameras.includes(camera) ? camera : cameras[0]) && f.heads[detector] && f.date)
+    .sort((a, b) => a.date.localeCompare(b.date))
+  const day = (d) => Date.UTC(d.slice(0, 4), d.slice(4, 6) - 1, d.slice(6, 8)) / 86400000
+  const methods = chosen.length ? present(chosen[0].heads[detector]).filter(([key]) => key !== 'raw' && chosen.every((f) => f.heads[detector].methods[key])) : []
+  const show = (d) => `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`
+  return (
+    <div className="calc-card domo-card">
+      <h2>Evolución</h2>
+      <div className="domo-pair">
+        <label className="gamma-field"><span>Cámara</span><select className="dark-select" value={camera} onChange={(e) => setCamera(e.target.value)}>{cameras.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+        <label className="gamma-field"><span>Detector</span><select className="dark-select" value={detector} onChange={(e) => setDetector(Number(e.target.value))}><option value={0}>1</option><option value={1}>2</option></select></label>
+        <label className="gamma-field"><span>Índice</span><select className="dark-select" value={metric} onChange={(e) => setMetric(e.target.value)}>{METRICS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      </div>
+      {chosen.length > 1 && methods.length
+        ? <><Lines series={methods.map(([key, , color]) => ({ key, color, points: chosen.map((f) => [day(f.date), f.heads[detector].methods[key].values[metric]]) }))} xLabels={[show(chosen[0].date), show(chosen.at(-1).date)]} caption="Índice (%) por fecha y método" /><Legend items={methods} /></>
+        : <p className="domo-note">Carga al menos dos días de la misma cámara para ver la evolución.</p>}
+    </div>
+  )
+}
+
+async function analyzeFile(buffer, name) {
   const dicom = parseDICOM(buffer)
   if (!dicom.pixelSpacing) throw new Error('El DICOM no declara el tamaño de píxel.')
   if (dicom.rows < 256) throw new Error('No parece el flood: la matriz es demasiado pequeña.')
-  const heads = dicom.frames.map((frame, index) => ({
-    detector: dicom.frameInfo[index]?.detectorNumber ?? index + 1,
-    ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0])
-  }))
-  return { name, heads }
+  const camera = await findCamera(dicom.stationName)
+  const heads = dicom.frames.map((frame, index) => {
+    const detector = dicom.frameInfo[index]?.detectorNumber ?? index + 1
+    return { detector, ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0], camera?.heads[detector - 1]) }
+  })
+  return { name, heads, camera: camera?.label ?? 'No reconocida', date: dicom.studyDate }
 }
 
-function exportCsv(files, mode) {
-  const rows = [['fichero', 'calculo', 'detector', ...METRICS.map(([, label]) => label), 'd_mm', 'x0_mm', 'y0_mm', 'cuentas']]
-  files.forEach(({ name, heads }) => heads.forEach((head) => {
-    const used = mode === 'console' && head.consoleLike
-    const { values } = used ? head.consoleLike : head.corrected
-    const { fit } = used ? head.consoleLike : head
-    rows.push([
-      name.replaceAll(';', '_'), used ? 'parecido a consola' : 'ajuste UFOV', head.detector, ...METRICS.map(([key]) => fmt(values[key])),
-      fmt(fit.distance), fmt(fit.x0), fmt(fit.y0), head.counts
-    ])
-  }))
+function exportCsv(files) {
+  const rows = [['fichero', 'fecha', 'camara', 'detector', 'metodo', ...METRICS.map(([, label]) => label), 'd_mm', 'x0_mm', 'y0_mm', 'cuentas']]
+  files.forEach(({ name, date, camera, heads }) => heads.forEach((head) => present(head).forEach(([key, label]) => {
+    const { values, fit } = head.methods[key]
+    rows.push([name.replaceAll(';', '_'), date, camera, head.detector, label, ...METRICS.map(([m]) => fmt(values[m])),
+      fit ? fmt(fit.distance) : '', fit ? fmt(fit.x0) : '', fit ? fmt(fit.y0) : '', head.counts])
+  })))
   const url = URL.createObjectURL(new Blob([rows.map((row) => row.join(';')).join('\n')], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
@@ -113,7 +196,7 @@ export default function UniformidadDomo() {
       try {
         const buffer = await file.arrayBuffer()
         await new Promise((resolve) => setTimeout(resolve, 0))
-        done.push(analyzeFile(buffer, file.name))
+        done.push(await analyzeFile(buffer, file.name))
       } catch (error) {
         failed.push(`${file.name}: ${error.message}`)
       }
@@ -125,7 +208,6 @@ export default function UniformidadDomo() {
   }
 
   const current = files[selected]
-  const [mode, setMode] = useState('fit')
 
   return (
     <div className="page-body gamma-qc">
@@ -147,54 +229,49 @@ export default function UniformidadDomo() {
       {current && (
         <>
           <div className="calc-card domo-card">
-            <h2>Valores (%)</h2>
-            <label className="gamma-field">
-              <span>Cálculo</span>
-              <select className="dark-select" value={mode} onChange={(e) => setMode(e.target.value)}>
-                <option value="fit">Ajuste en todo el campo útil</option>
-                <option value="console">Parecido a la consola</option>
-              </select>
-            </label>
-            {mode === 'console' && <p className="domo-note">Receta empírica elegida mirando las cifras de la consola: la imita, no es su algoritmo. Si la imagen no es de 1024 × 1024 se muestra el ajuste normal. Las imágenes y el perfil de abajo son siempre los del ajuste en todo el campo.</p>}
+            <h2>{current.name} · {current.camera}</h2>
+            {files.length > 1 && (
+              <label className="gamma-field"><span>Fichero</span>
+                <select className="dark-select" value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
+                  {files.map((f, i) => <option key={`${f.name}-${i}`} value={i}>{f.name} · {f.camera} · {f.date}</option>)}
+                </select>
+              </label>
+            )}
             <div className="gamma-table-scroll">
               <table>
-                <thead><tr><th>Fichero</th><th>Detector</th>{METRICS.map(([key, label]) => <th key={key}>{label}</th>)}<th>d (mm)</th></tr></thead>
+                <thead><tr><th>Detector</th><th>Método</th>{METRICS.map(([key, label]) => <th key={key}>{label}</th>)}<th>d / x / y (mm)</th></tr></thead>
                 <tbody>
-                  {files.flatMap((file, index) => file.heads.map((head) => {
-                    const values = (mode === 'console' && head.consoleLike ? head.consoleLike : head.corrected).values
-                    const fit = (mode === 'console' && head.consoleLike ? head.consoleLike : head).fit
+                  {current.heads.flatMap((head) => present(head).map(([key, label]) => {
+                    const { values, fit } = head.methods[key]
                     return (
-                    <tr key={`${index}-${head.detector}`} className={index === selected ? 'gamma-selected' : undefined}>
-                      <td><button type="button" className="gamma-file-button" onClick={() => setSelected(index)}>{file.name}</button></td>
-                      <td>{head.detector}</td>
-                      {METRICS.map(([key]) => (
-                        <td key={key} className={values[key] > LIMITS[key] ? 'domo-over' : undefined}>
-                          {fmt(values[key])}
-                          <small>sin corregir {fmt(head.raw.values[key])}</small>
-                        </td>
-                      ))}
-                      <td>{fit.distance.toFixed(0)}</td>
-                    </tr>
+                      <tr key={`${head.detector}-${key}`}>
+                        <td>{head.detector}</td>
+                        <td>{label}</td>
+                        {METRICS.map(([m]) => <td key={m} className={key !== 'raw' && values[m] > LIMITS[m] ? 'domo-over' : undefined}>{fmt(values[m])}</td>)}
+                        <td>{fit ? `${fit.distance.toFixed(0)} / ${fit.x0.toFixed(1)} / ${fit.y0.toFixed(1)}` : '—'}</td>
+                      </tr>
                     )
                   }))}
                 </tbody>
               </table>
             </div>
-            <p className="domo-note">En rojo, por encima de 5 % (IU) o 3 % (DU). Son niveles orientativos: la consola usa otra corrección y sus cifras no coinciden con estas. Este método no detecta gradientes lineales.</p>
-            <div className="gamma-actions"><button type="button" onClick={() => exportCsv(files, mode)}>Exportar CSV</button></div>
+            <p className="domo-note">Valores en %. En rojo, por encima de 5 % (IU) o 3 % (DU), niveles orientativos. «Parecido a la consola» y «Geometría fija» se eligieron mirando las cifras de la consola: la imitan, no son su algoritmo. La geometría fija solo aparece si se reconoce la cámara. Ningún método detecta bien gradientes lineales cuando ajusta el centro.</p>
+            <div className="gamma-actions"><button type="button" onClick={() => exportCsv(files)}>Exportar CSV (todos)</button></div>
           </div>
 
           {current.heads.map((head) => (
             <div key={head.detector} className="calc-card domo-card">
-              <h2>Detector {head.detector}: {current.name}</h2>
+              <h2>Detector {head.detector}</h2>
+              <Bars head={head} />
+              <Profile head={head} />
               <div className="domo-pair">
-                <FloodImage result={head} data={head.raw.smooth} window={0.3} label="Sin corregir" />
-                <FloodImage result={head} data={head.corrected.smooth} window={0.1} label="Corregida" />
+                {present(head).map(([key, label]) => <FloodImage key={key} result={head} data={head.methods[key].smooth} window={key === 'raw' ? 0.3 : 0.1} label={label} />)}
               </div>
-              <Profile points={head.profile} />
-              <p className="domo-note">Centro del domo: x = {head.fit.x0.toFixed(1)} mm, y = {head.fit.y0.toFixed(1)} mm. Cuentas: {(head.counts / 1e6).toFixed(1)} millones.</p>
+              <p className="domo-note">Cuentas: {(head.counts / 1e6).toFixed(1)} millones.</p>
             </div>
           ))}
+
+          <Trend files={files} />
         </>
       )}
 

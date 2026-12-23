@@ -11,3 +11,7 @@
 .domo-note { color: var(--text-muted); font-size: .8rem; }
 .domo-help { margin-top: 20px; }
 .domo-help summary { cursor: pointer; margin-bottom: 14px; }
+.domo-profile text { font-size: 11px; fill: var(--text-muted); }
+.domo-limit { stroke: #bf616a; stroke-width: 1; stroke-dasharray: 5 4; }
+.domo-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: .8rem; color: var(--text-muted); }
+.domo-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }

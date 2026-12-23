@@ -56,10 +56,16 @@ function solve(A, b) {
 
 const dome = ([i0, x0, y0, d], x, y) => i0 * (1 + ((x - x0) ** 2 + (y - y0) ** 2) / (d * d)) ** -1.5
 
+// Adds the longer path in a 9.5 mm NaI crystal at 140 keV (mu*t about 2.33).
+const obliqueDome = (p, x, y) => {
+  const cos = (1 + ((x - p[1]) ** 2 + (y - p[2]) ** 2) / (p[3] * p[3])) ** -0.5
+  return dome(p, x, y) * (1 - Math.exp(-2.33 / cos)) / (1 - Math.exp(-2.33))
+}
+
 // Levenberg-Marquardt with a numeric Jacobian; four parameters only.
-function fitDome(points) {
+function fitDome(points, model = dome) {
   let p = [1.3, 0, 0, 390]
-  const residuals = (q) => points.map(([x, y, v]) => dome(q, x, y) - v)
+  const residuals = (q) => points.map(([x, y, v]) => model(q, x, y) - v)
   const cost = (r) => r.reduce((s, v) => s + v * v, 0)
   let r = residuals(p)
   let lambda = 1e-3
@@ -177,7 +183,22 @@ function consoleLike(frame, rows, cols, pixelMm, geometryData) {
   }
 }
 
-export function analyzeDetector(frame, rows, cols, pixelMm) {
+// Effective fixed geometry per camera and detector ([d, x0, y0] in mm), fitted
+// so that the figures resemble the console on even days and checked on odd days.
+// Cameras are keyed by the SHA-256 of StationName.
+export const CAMERAS = {
+  e7162ea9d03e1d58c5037a991f9edefaaa589d431adef0920191df5467097c50: { label: 'Cámara 1', heads: [[376, 1.3, -11.6], [367, 4.3, -22.6]] },
+  a8058b8d6acf5fad3e1e8e9a17a51c91ab107985774ebd66c91613302c3434d6: { label: 'Cámara 2', heads: [[390, 1.6, -12.8], [368, 4.0, -18.0]] },
+  '0fed861c8de7d97742bbea363f0b440ec79b51dd837c36a049ec45b50c9bfd07': { label: 'Cámara 3', heads: [[378, 1.6, -15.1], [370, 1.7, -21.4]] }
+}
+
+export async function findCamera(stationName) {
+  if (!stationName || !globalThis.crypto?.subtle) return null
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stationName.trim()))
+  return CAMERAS[[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('')] ?? null
+}
+
+export function analyzeDetector(frame, rows, cols, pixelMm, geometryMm = null) {
   const { img, h, w } = rebin(frame, rows, cols)
   const geometryData = geometry(h, w, pixelMm * BLOCK)
   const { ufov, cfov, whole } = geometryData
@@ -190,24 +211,32 @@ export function analyzeDetector(frame, rows, cols, pixelMm) {
   if (!(mean > 0)) throw new Error('La imagen no tiene cuentas en el campo útil.')
   const points = []
   whole.forEach((inside, i) => { if (inside) points.push([...xy(i), img[i] / mean]) })
-  const params = fitDome(points)
-  const corrected = img.map((v, i) => v / dome(params, ...xy(i)))
-  const raw = uniformity(img, h, w, ufov, cfov)
-  const fixed = uniformity(corrected, h, w, ufov, cfov)
+
+  const describe = (params) => ({ x0: params[1], y0: params[2], distance: Math.abs(params[3]) })
+  // Divide by a dome given at the block centres; its scale is matched to the counts for plotting.
+  const withModel = (params, model) => {
+    const result = uniformity(img.map((v, i) => v / model(params, ...xy(i))), h, w, ufov, cfov)
+    let num = 0
+    let den = 0
+    points.forEach(([x, y, v]) => { const m = model(params, x, y); num += v * m; den += m * m })
+    return { ...result, fit: describe(params), curve: (x, y) => model(params, x, y) * num / den }
+  }
+
+  const methods = { raw: uniformity(img, h, w, ufov, cfov) }
+  methods.fit = withModel(fitDome(points), dome)
+  methods.oblique = withModel(fitDome(points, obliqueDome), obliqueDome)
+  const imitation = consoleLike(frame, rows, cols, pixelMm, geometryData)
+  if (imitation) {
+    const params = [1, imitation.fit.x0, imitation.fit.y0, imitation.fit.distance]
+    methods.console = { ...imitation, curve: withModel(params, dome).curve }
+  }
+  if (geometryMm) methods.camera = withModel([1, geometryMm[1], geometryMm[2], geometryMm[0]], dome)
+
   const profileRow = Math.floor(h / 2)
   const profile = []
   for (let x = 0; x < w; x++) {
     const i = profileRow * w + x
-    if (ufov[i]) profile.push({ x: xy(i)[0], counts: img[i] / mean, model: dome(params, ...xy(i)) })
+    if (ufov[i]) profile.push({ x: xy(i)[0], y: xy(i)[1], counts: img[i] / mean })
   }
-  return {
-    h,
-    w,
-    raw,
-    corrected: fixed,
-    consoleLike: consoleLike(frame, rows, cols, pixelMm, geometryData),
-    profile,
-    fit: { x0: params[1], y0: params[2], distance: Math.abs(params[3]) },
-    counts: frame.reduce((s, v) => s + v, 0)
-  }
+  return { h, w, methods, profile, counts: frame.reduce((s, v) => s + v, 0) }
 }

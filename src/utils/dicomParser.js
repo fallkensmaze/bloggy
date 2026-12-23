@@ -330,6 +330,8 @@ export function parseDICOM(arrayBuffer, options = {}) {
       modelName: toText(dataset.ManufacturerModelName),
       softwareVersions: toTextArray(dataset.SoftwareVersions),
       seriesDescription: toText(dataset.SeriesDescription),
+      stationName: toText(dataset.StationName),
+      studyDate: toText(dataset.StudyDate),
       numberOfDetectors: toNumber(dataset.NumberOfDetectors, frameInfo.length),
       actualFrameDurationMs,
       radionuclide: toText(
