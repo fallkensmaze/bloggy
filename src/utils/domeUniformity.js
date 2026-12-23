@@ -1,0 +1,183 @@
+// Daily intrinsic flood with a near point source: fit the cos^3 dome, divide it
+// out and compute NEMA-like integral and differential uniformity.
+export const BLOCK = 13
+export const UFOV_MM = { width: 532, height: 386 }
+export const LIMITS = { iuCfov: 5, iuUfov: 5, duCfov: 3, duUfov: 3 }
+
+export function rebin(data, rows, cols, block = BLOCK) {
+  const h = Math.floor(rows / block)
+  const w = Math.floor(cols / block)
+  const r0 = Math.floor((rows - h * block) / 2)
+  const c0 = Math.floor((cols - w * block) / 2)
+  const out = new Float64Array(h * w)
+  for (let y = 0; y < h * block; y++) {
+    for (let x = 0; x < w * block; x++) out[Math.floor(y / block) * w + Math.floor(x / block)] += data[(y + r0) * cols + x + c0]
+  }
+  return { img: out, h, w }
+}
+
+function geometry(h, w, px) {
+  const area = (fraction) => {
+    const hy = fraction * UFOV_MM.height / 2 / px
+    const hx = fraction * UFOV_MM.width / 2 / px
+    return Array.from({ length: h * w }, (_, i) => {
+      const y = Math.floor(i / w)
+      const x = i % w
+      const dy = Math.max(0, Math.min(y + 1, h / 2 + hy) - Math.max(y, h / 2 - hy))
+      const dx = Math.max(0, Math.min(x + 1, w / 2 + hx) - Math.max(x, w / 2 - hx))
+      return dy * dx
+    })
+  }
+  const full = area(1)
+  const ufov = full.map((a) => a >= 0.5)
+  return { ufov, whole: full.map((a) => a > 0.999999), cfov: area(0.75).map((a, i) => a >= 0.5 && ufov[i]) }
+}
+
+function solve(A, b) {
+  const n = b.length
+  const M = A.map((row, i) => [...row, b[i]])
+  for (let k = 0; k < n; k++) {
+    let p = k
+    for (let i = k + 1; i < n; i++) if (Math.abs(M[i][k]) > Math.abs(M[p][k])) p = i
+    ;[M[k], M[p]] = [M[p], M[k]]
+    for (let i = k + 1; i < n; i++) {
+      const f = M[i][k] / M[k][k]
+      for (let j = k; j <= n; j++) M[i][j] -= f * M[k][j]
+    }
+  }
+  const x = new Array(n).fill(0)
+  for (let i = n - 1; i >= 0; i--) {
+    let s = M[i][n]
+    for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]
+    x[i] = s / M[i][i]
+  }
+  return x
+}
+
+const dome = ([i0, x0, y0, d], x, y) => i0 * (1 + ((x - x0) ** 2 + (y - y0) ** 2) / (d * d)) ** -1.5
+
+// Levenberg-Marquardt with a numeric Jacobian; four parameters only.
+function fitDome(points) {
+  let p = [1.3, 0, 0, 390]
+  const residuals = (q) => points.map(([x, y, v]) => dome(q, x, y) - v)
+  const cost = (r) => r.reduce((s, v) => s + v * v, 0)
+  let r = residuals(p)
+  let lambda = 1e-3
+  for (let it = 0; it < 100; it++) {
+    const J = p.map((value, k) => {
+      const step = k === 0 ? 1e-6 : 1e-3
+      const q = [...p]
+      q[k] = value + step
+      return residuals(q).map((v, i) => (v - r[i]) / step)
+    })
+    const JtJ = J.map((a, i) => J.map((b, j) => a.reduce((s, v, m) => s + v * b[m], 0) * (i === j ? 1 + lambda : 1)))
+    const Jtr = J.map((a) => -a.reduce((s, v, m) => s + v * r[m], 0))
+    const delta = solve(JtJ, Jtr)
+    const trial = p.map((v, k) => v + delta[k])
+    const tr = residuals(trial)
+    if (cost(tr) < cost(r)) {
+      const done = cost(r) - cost(tr) < 1e-12 * cost(r)
+      p = trial
+      r = tr
+      lambda /= 10
+      if (done) break
+    } else {
+      lambda *= 10
+      if (lambda > 1e8) break
+    }
+  }
+  return p
+}
+
+function uniformity(img, h, w, ufov, cfov) {
+  let sum = 0
+  let count = 0
+  cfov.forEach((inside, i) => { if (inside) { sum += img[i]; count++ } })
+  const mean = sum / count
+  const off = img.map((v, i) => !ufov[i] || v <= 0)
+  const rowsIn = []
+  const colsIn = []
+  ufov.forEach((inside, i) => { if (inside) { rowsIn.push(Math.floor(i / w)); colsIn.push(i % w) } })
+  const edgeRows = [Math.min(...rowsIn), Math.max(...rowsIn)]
+  const edgeCols = [Math.min(...colsIn), Math.max(...colsIn)]
+  ufov.forEach((inside, i) => {
+    if (inside && img[i] < 0.75 * mean && (edgeRows.includes(Math.floor(i / w)) || edgeCols.includes(i % w))) off[i] = true
+  })
+  const at = (y, x) => (y >= 0 && y < h && x >= 0 && x < w ? y * w + x : -1)
+  const valid = off.map((excluded, i) => {
+    const y = Math.floor(i / w)
+    const x = i % w
+    return !excluded && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => at(y + a, x + b) < 0 || !off[at(y + a, x + b)])
+  })
+  const smooth = new Float64Array(h * w).fill(NaN)
+  for (let i = 0; i < h * w; i++) {
+    if (!valid[i]) continue
+    let num = 0
+    let den = 0
+    for (let a = -1; a <= 1; a++) {
+      for (let b = -1; b <= 1; b++) {
+        const j = at(Math.floor(i / w) + a, (i % w) + b)
+        if (j < 0 || !valid[j]) continue
+        const k = (2 - Math.abs(a)) * (2 - Math.abs(b))
+        num += k * img[j]
+        den += k
+      }
+    }
+    smooth[i] = num / den
+  }
+  const contrast = (values) => {
+    const max = Math.max(...values)
+    const min = Math.min(...values)
+    return 100 * (max - min) / (max + min)
+  }
+  const measure = (region) => {
+    const inside = (i) => i >= 0 && valid[i] && region[i]
+    const iu = contrast([...smooth].filter((_, i) => inside(i)))
+    let du = 0
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        for (const [dy, dx] of [[0, 1], [1, 0]]) {
+          const line = [0, 1, 2, 3, 4].map((k) => at(y + k * dy, x + k * dx))
+          if (line.every(inside)) du = Math.max(du, contrast(line.map((i) => smooth[i])))
+        }
+      }
+    }
+    return { iu, du }
+  }
+  const c = measure(cfov)
+  const u = measure(ufov)
+  return { values: { iuCfov: c.iu, iuUfov: u.iu, duCfov: c.du, duUfov: u.du }, smooth }
+}
+
+export function analyzeDetector(frame, rows, cols, pixelMm) {
+  const { img, h, w } = rebin(frame, rows, cols)
+  const { ufov, cfov, whole } = geometry(h, w, pixelMm * BLOCK)
+  const px = pixelMm * BLOCK
+  const xy = (i) => [((i % w) - (w - 1) / 2) * px, (Math.floor(i / w) - (h - 1) / 2) * px]
+  let sum = 0
+  let count = 0
+  ufov.forEach((inside, i) => { if (inside) { sum += img[i]; count++ } })
+  const mean = sum / count
+  if (!(mean > 0)) throw new Error('La imagen no tiene cuentas en el campo útil.')
+  const points = []
+  whole.forEach((inside, i) => { if (inside) points.push([...xy(i), img[i] / mean]) })
+  const params = fitDome(points)
+  const corrected = img.map((v, i) => v / dome(params, ...xy(i)))
+  const raw = uniformity(img, h, w, ufov, cfov)
+  const fixed = uniformity(corrected, h, w, ufov, cfov)
+  const profileRow = Math.floor(h / 2)
+  const profile = []
+  for (let x = 0; x < w; x++) {
+    const i = profileRow * w + x
+    if (ufov[i]) profile.push({ x: xy(i)[0], counts: img[i] / mean, model: dome(params, ...xy(i)) })
+  }
+  return {
+    h,
+    w,
+    raw,
+    corrected: fixed,
+    profile,
+    fit: { x0: params[1], y0: params[2], distance: Math.abs(params[3]) },
+    counts: frame.reduce((s, v) => s + v, 0)
+  }
+}

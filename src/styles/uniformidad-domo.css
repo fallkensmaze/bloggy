@@ -3,3 +3,11 @@
 .domo-card figure { margin: 18px 0; }
 .domo-card img { max-width: 100%; display: block; background: #fff; border-radius: 8px; }
 .domo-card figcaption { color: var(--text-muted); font-size: .8rem; margin-top: 8px; }
+.domo-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.domo-flood { width: 100%; display: block; background: #000; border-radius: 8px; image-rendering: pixelated; }
+.domo-profile { width: 100%; fill: var(--text-muted); }
+.domo-profile polyline { fill: none; stroke: var(--accent-blue); stroke-width: 2; }
+.domo-over { color: #bf616a; font-weight: 600; }
+.domo-note { color: var(--text-muted); font-size: .8rem; }
+.domo-help { margin-top: 20px; }
+.domo-help summary { cursor: pointer; margin-bottom: 14px; }
