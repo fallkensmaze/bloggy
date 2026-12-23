@@ -63,14 +63,15 @@ const obliqueDome = (p, x, y) => {
 }
 
 // Levenberg-Marquardt with a numeric Jacobian; four parameters only.
-function fitDome(points, model = dome) {
-  let p = [1.3, 0, 0, 390]
+function fitDome(points, model = dome, fixedDistance = null) {
+  let p = [1.3, 0, 0, fixedDistance ?? 390]
+  const free = fixedDistance ? 3 : 4
   const residuals = (q) => points.map(([x, y, v]) => model(q, x, y) - v)
   const cost = (r) => r.reduce((s, v) => s + v * v, 0)
   let r = residuals(p)
   let lambda = 1e-3
   for (let it = 0; it < 100; it++) {
-    const J = p.map((value, k) => {
+    const J = p.slice(0, free).map((value, k) => {
       const step = k === 0 ? 1e-6 : 1e-3
       const q = [...p]
       q[k] = value + step
@@ -79,7 +80,7 @@ function fitDome(points, model = dome) {
     const JtJ = J.map((a, i) => J.map((b, j) => a.reduce((s, v, m) => s + v * b[m], 0) * (i === j ? 1 + lambda : 1)))
     const Jtr = J.map((a) => -a.reduce((s, v, m) => s + v * r[m], 0))
     const delta = solve(JtJ, Jtr)
-    const trial = p.map((v, k) => v + delta[k])
+    const trial = p.map((v, k) => v + (delta[k] ?? 0))
     const tr = residuals(trial)
     if (cost(tr) < cost(r)) {
       const done = cost(r) - cost(tr) < 1e-12 * cost(r)
@@ -158,7 +159,7 @@ function uniformity(img, h, w, ufov, cfov, cfovMeasured = cfov) {
 // Empirical recipe chosen a posteriori to resemble the console figures: dome fitted
 // on a central 11-pixel grid, dome divided out per pixel and CFOV ending at block
 // column 63. It imitates the console; it is not the vendor algorithm.
-function consoleLike(frame, rows, cols, pixelMm, geometryData) {
+function consoleLike(frame, rows, cols, pixelMm, geometryData, fixedDistance = null) {
   if (rows !== 1024 || cols !== 1024) return null
   const points = []
   let sum = 0
@@ -170,7 +171,7 @@ function consoleLike(frame, rows, cols, pixelMm, geometryData) {
       sum += v
     }
   }
-  const params = fitDome(points.map(([x, y, v]) => [x, y, v * points.length / sum]))
+  const params = fitDome(points.map(([x, y, v]) => [x, y, v * points.length / sum]), dome, fixedDistance)
   const divided = new Float64Array(rows * cols)
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) divided[y * cols + x] = frame[y * cols + x] / dome(params, (x - 511.5) * pixelMm, (y - 511.5) * pixelMm)
@@ -187,9 +188,9 @@ function consoleLike(frame, rows, cols, pixelMm, geometryData) {
 // so that the figures resemble the console on even days and checked on odd days.
 // Cameras are keyed by the SHA-256 of StationName.
 export const CAMERAS = {
-  e7162ea9d03e1d58c5037a991f9edefaaa589d431adef0920191df5467097c50: { label: 'Cámara 1', heads: [[376, 1.3, -11.6], [367, 4.3, -22.6]] },
-  a8058b8d6acf5fad3e1e8e9a17a51c91ab107985774ebd66c91613302c3434d6: { label: 'Cámara 2', heads: [[390, 1.6, -12.8], [368, 4.0, -18.0]] },
-  '0fed861c8de7d97742bbea363f0b440ec79b51dd837c36a049ec45b50c9bfd07': { label: 'Cámara 3', heads: [[378, 1.6, -15.1], [370, 1.7, -21.4]] }
+  e7162ea9d03e1d58c5037a991f9edefaaa589d431adef0920191df5467097c50: { label: 'Cámara 1', heads: [[376, 1.3, -11.6], [367, 4.3, -22.6]], distances: [377, 368] },
+  a8058b8d6acf5fad3e1e8e9a17a51c91ab107985774ebd66c91613302c3434d6: { label: 'Cámara 2', heads: [[390, 1.6, -12.8], [368, 4.0, -18.0]], distances: [387, 367] },
+  '0fed861c8de7d97742bbea363f0b440ec79b51dd837c36a049ec45b50c9bfd07': { label: 'Cámara 3', heads: [[378, 1.6, -15.1], [370, 1.7, -21.4]], distances: [377, 371] }
 }
 
 export async function findCamera(stationName) {
@@ -198,7 +199,7 @@ export async function findCamera(stationName) {
   return CAMERAS[[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('')] ?? null
 }
 
-export function analyzeDetector(frame, rows, cols, pixelMm, geometryMm = null) {
+export function analyzeDetector(frame, rows, cols, pixelMm, geometryMm = null, distanceMm = null) {
   const { img, h, w } = rebin(frame, rows, cols)
   const geometryData = geometry(h, w, pixelMm * BLOCK)
   const { ufov, cfov, whole } = geometryData
@@ -229,6 +230,11 @@ export function analyzeDetector(frame, rows, cols, pixelMm, geometryMm = null) {
   if (imitation) {
     const params = [1, imitation.fit.x0, imitation.fit.y0, imitation.fit.distance]
     methods.console = { ...imitation, curve: withModel(params, dome).curve }
+  }
+  const centred = distanceMm && consoleLike(frame, rows, cols, pixelMm, geometryData, distanceMm)
+  if (centred) {
+    const params = [1, centred.fit.x0, centred.fit.y0, centred.fit.distance]
+    methods.distance = { ...centred, curve: withModel(params, dome).curve }
   }
   if (geometryMm) methods.camera = withModel([1, geometryMm[1], geometryMm[2], geometryMm[0]], dome)
 

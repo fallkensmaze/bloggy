@@ -39,6 +39,7 @@ function FloodImage({ result, data, window: span, label }) {
 }
 
 const METHODS = [
+  ['distance', 'Distancia fija, centro por imagen', '#d08770'],
   ['raw', 'Sin corregir', '#8a8f98'],
   ['fit', 'cos³ en todo el campo', '#88c0d0'],
   ['oblique', 'cos³ + oblicuidad', '#b48ead'],
@@ -148,7 +149,7 @@ async function analyzeFile(buffer, name) {
   const camera = await findCamera(dicom.stationName)
   const heads = dicom.frames.map((frame, index) => {
     const detector = dicom.frameInfo[index]?.detectorNumber ?? index + 1
-    return { detector, ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0], camera?.heads[detector - 1]) }
+    return { detector, ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0], camera?.heads[detector - 1], camera?.distances[detector - 1]) }
   })
   return { name, heads, camera: camera?.label ?? 'No reconocida', date: dicom.studyDate }
 }
@@ -255,7 +256,7 @@ export default function UniformidadDomo() {
                 </tbody>
               </table>
             </div>
-            <p className="domo-note">Valores en %. En rojo, por encima de 5 % (IU) o 3 % (DU), niveles orientativos. «Parecido a la consola» y «Geometría fija» se eligieron mirando las cifras de la consola: la imitan, no son su algoritmo. La geometría fija solo aparece si se reconoce la cámara. Ningún método detecta bien gradientes lineales cuando ajusta el centro.</p>
+            <p className="domo-note">Valores en %. En rojo, por encima de 5 % (IU) o 3 % (DU), niveles orientativos. «Distancia fija», «Parecido a la consola» y «Geometría fija» se eligieron mirando las cifras de la consola: la imitan, no son su algoritmo. La distancia y la geometría fijas solo aparecen si se reconoce la cámara. Ningún método detecta bien gradientes lineales cuando ajusta el centro.</p>
             <div className="gamma-actions"><button type="button" onClick={() => exportCsv(files)}>Exportar CSV (todos)</button></div>
           </div>
 
