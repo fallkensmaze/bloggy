@@ -66,12 +66,17 @@ function analyzeFile(buffer, name) {
   return { name, heads }
 }
 
-function exportCsv(files) {
-  const rows = [['fichero', 'detector', ...METRICS.map(([, label]) => label), 'd_mm', 'x0_mm', 'y0_mm', 'cuentas']]
-  files.forEach(({ name, heads }) => heads.forEach((head) => rows.push([
-    name.replaceAll(';', '_'), head.detector, ...METRICS.map(([key]) => fmt(head.corrected.values[key])),
-    fmt(head.fit.distance), fmt(head.fit.x0), fmt(head.fit.y0), head.counts
-  ])))
+function exportCsv(files, mode) {
+  const rows = [['fichero', 'calculo', 'detector', ...METRICS.map(([, label]) => label), 'd_mm', 'x0_mm', 'y0_mm', 'cuentas']]
+  files.forEach(({ name, heads }) => heads.forEach((head) => {
+    const used = mode === 'console' && head.consoleLike
+    const { values } = used ? head.consoleLike : head.corrected
+    const { fit } = used ? head.consoleLike : head
+    rows.push([
+      name.replaceAll(';', '_'), used ? 'parecido a consola' : 'ajuste UFOV', head.detector, ...METRICS.map(([key]) => fmt(values[key])),
+      fmt(fit.distance), fmt(fit.x0), fmt(fit.y0), head.counts
+    ])
+  }))
   const url = URL.createObjectURL(new Blob([rows.map((row) => row.join(';')).join('\n')], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
@@ -120,6 +125,7 @@ export default function UniformidadDomo() {
   }
 
   const current = files[selected]
+  const [mode, setMode] = useState('fit')
 
   return (
     <div className="page-body gamma-qc">
@@ -142,28 +148,40 @@ export default function UniformidadDomo() {
         <>
           <div className="calc-card domo-card">
             <h2>Valores (%)</h2>
+            <label className="gamma-field">
+              <span>Cálculo</span>
+              <select className="dark-select" value={mode} onChange={(e) => setMode(e.target.value)}>
+                <option value="fit">Ajuste en todo el campo útil</option>
+                <option value="console">Parecido a la consola</option>
+              </select>
+            </label>
+            {mode === 'console' && <p className="domo-note">Receta empírica elegida mirando las cifras de la consola: la imita, no es su algoritmo. Si la imagen no es de 1024 × 1024 se muestra el ajuste normal. Las imágenes y el perfil de abajo son siempre los del ajuste en todo el campo.</p>}
             <div className="gamma-table-scroll">
               <table>
                 <thead><tr><th>Fichero</th><th>Detector</th>{METRICS.map(([key, label]) => <th key={key}>{label}</th>)}<th>d (mm)</th></tr></thead>
                 <tbody>
-                  {files.flatMap((file, index) => file.heads.map((head) => (
+                  {files.flatMap((file, index) => file.heads.map((head) => {
+                    const values = (mode === 'console' && head.consoleLike ? head.consoleLike : head.corrected).values
+                    const fit = (mode === 'console' && head.consoleLike ? head.consoleLike : head).fit
+                    return (
                     <tr key={`${index}-${head.detector}`} className={index === selected ? 'gamma-selected' : undefined}>
                       <td><button type="button" className="gamma-file-button" onClick={() => setSelected(index)}>{file.name}</button></td>
                       <td>{head.detector}</td>
                       {METRICS.map(([key]) => (
-                        <td key={key} className={head.corrected.values[key] > LIMITS[key] ? 'domo-over' : undefined}>
-                          {fmt(head.corrected.values[key])}
+                        <td key={key} className={values[key] > LIMITS[key] ? 'domo-over' : undefined}>
+                          {fmt(values[key])}
                           <small>sin corregir {fmt(head.raw.values[key])}</small>
                         </td>
                       ))}
-                      <td>{head.fit.distance.toFixed(0)}</td>
+                      <td>{fit.distance.toFixed(0)}</td>
                     </tr>
-                  )))}
+                    )
+                  }))}
                 </tbody>
               </table>
             </div>
             <p className="domo-note">En rojo, por encima de 5 % (IU) o 3 % (DU). Son niveles orientativos: la consola usa otra corrección y sus cifras no coinciden con estas. Este método no detecta gradientes lineales.</p>
-            <div className="gamma-actions"><button type="button" onClick={() => exportCsv(files)}>Exportar CSV</button></div>
+            <div className="gamma-actions"><button type="button" onClick={() => exportCsv(files, mode)}>Exportar CSV</button></div>
           </div>
 
           {current.heads.map((head) => (

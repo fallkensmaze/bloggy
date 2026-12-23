@@ -89,7 +89,7 @@ function fitDome(points) {
   return p
 }
 
-function uniformity(img, h, w, ufov, cfov) {
+function uniformity(img, h, w, ufov, cfov, cfovMeasured = cfov) {
   let sum = 0
   let count = 0
   cfov.forEach((inside, i) => { if (inside) { sum += img[i]; count++ } })
@@ -144,14 +144,43 @@ function uniformity(img, h, w, ufov, cfov) {
     }
     return { iu, du }
   }
-  const c = measure(cfov)
+  const c = measure(cfovMeasured)
   const u = measure(ufov)
   return { values: { iuCfov: c.iu, iuUfov: u.iu, duCfov: c.du, duUfov: u.du }, smooth }
 }
 
+// Empirical recipe chosen a posteriori to resemble the console figures: dome fitted
+// on a central 11-pixel grid, dome divided out per pixel and CFOV ending at block
+// column 63. It imitates the console; it is not the vendor algorithm.
+function consoleLike(frame, rows, cols, pixelMm, geometryData) {
+  if (rows !== 1024 || cols !== 1024) return null
+  const points = []
+  let sum = 0
+  for (let i = 17; i <= 75; i++) {
+    for (let j = 5; j <= 85; j++) {
+      let v = 0
+      for (let y = 0; y < 11; y++) for (let x = 0; x < 11; x++) v += frame[(i * 11 + y) * cols + 5 + j * 11 + x]
+      points.push([(5 + (j + 0.5) * 11 - 512) * pixelMm, ((i + 0.5) * 11 - 512) * pixelMm, v])
+      sum += v
+    }
+  }
+  const params = fitDome(points.map(([x, y, v]) => [x, y, v * points.length / sum]))
+  const divided = new Float64Array(rows * cols)
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) divided[y * cols + x] = frame[y * cols + x] / dome(params, (x - 511.5) * pixelMm, (y - 511.5) * pixelMm)
+  }
+  const { img, h, w } = rebin(divided, rows, cols)
+  const { ufov, cfov } = geometryData
+  return {
+    ...uniformity(img, h, w, ufov, cfov, cfov.map((inside, i) => inside && i % w <= 63)),
+    fit: { x0: params[1], y0: params[2], distance: Math.abs(params[3]) }
+  }
+}
+
 export function analyzeDetector(frame, rows, cols, pixelMm) {
   const { img, h, w } = rebin(frame, rows, cols)
-  const { ufov, cfov, whole } = geometry(h, w, pixelMm * BLOCK)
+  const geometryData = geometry(h, w, pixelMm * BLOCK)
+  const { ufov, cfov, whole } = geometryData
   const px = pixelMm * BLOCK
   const xy = (i) => [((i % w) - (w - 1) / 2) * px, (Math.floor(i / w) - (h - 1) / 2) * px]
   let sum = 0
@@ -176,6 +205,7 @@ export function analyzeDetector(frame, rows, cols, pixelMm) {
     w,
     raw,
     corrected: fixed,
+    consoleLike: consoleLike(frame, rows, cols, pixelMm, geometryData),
     profile,
     fit: { x0: params[1], y0: params[2], distance: Math.abs(params[3]) },
     counts: frame.reduce((s, v) => s + v, 0)
