@@ -152,7 +152,7 @@ async function analyzeFile(buffer, name, customMm) {
   const camera = await findCamera(dicom.stationName)
   const heads = dicom.frames.map((frame, index) => {
     const detector = dicom.frameInfo[index]?.detectorNumber ?? index + 1
-    return { detector, ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0], camera?.heads[detector - 1], camera?.distances[detector - 1], customMm) }
+    return { detector, ...analyzeDetector(frame, dicom.rows, dicom.cols, dicom.pixelSpacing[0], camera?.heads[detector - 1], camera?.distances[detector - 1], customMm[detector - 1] ?? null) }
   })
   return { name, heads, camera: camera?.label ?? 'No reconocida', date: dicom.studyDate }
 }
@@ -190,13 +190,13 @@ export default function UniformidadDomo() {
   const [selected, setSelected] = useState(0)
   const [errors, setErrors] = useState([])
   const [busy, setBusy] = useState(false)
-  const [distance, setDistance] = useState('')
+  const [distances, setDistances] = useState(['', ''])
   const [loaded, setLoaded] = useState([])
 
   const load = async (list) => {
     if (!list?.length) return
-    const customMm = distance === '' ? null : Number(distance)
-    if (customMm !== null && !(customMm >= 100 && customMm <= 3000)) {
+    const customMm = distances.map((d) => (d === '' ? null : Number(d)))
+    if (customMm.some((d) => d !== null && !(d >= 100 && d <= 3000))) {
       setErrors(['La distancia debe estar entre 100 y 3000 mm.'])
       return
     }
@@ -230,10 +230,15 @@ export default function UniformidadDomo() {
       </div>
 
       <div className="calc-card domo-card">
-        <label className="gamma-field">
-          <span>Distancia fuente-cristal concreta (mm), opcional. El centro se ajusta en cada imagen.</span>
-          <input className="dark-input" type="number" min="100" max="3000" step="1" placeholder="p. ej. 385" value={distance} onChange={(e) => setDistance(e.target.value)} />
-        </label>
+        <p className="domo-note">Distancia fuente-cristal concreta (mm), opcional, una por detector. El centro se ajusta en cada imagen.</p>
+        <div className="domo-pair">
+          {distances.map((value, i) => (
+            <label key={i} className="gamma-field">
+              <span>Detector {i + 1}</span>
+              <input className="dark-input" type="number" min="100" max="3000" step="1" placeholder="p. ej. 377" value={value} onChange={(e) => setDistances(distances.map((d, k) => (k === i ? e.target.value : d)))} />
+            </label>
+          ))}
+        </div>
         {loaded.length > 0 && <div className="gamma-actions"><button type="button" disabled={busy} onClick={() => load(loaded)}>Recalcular con esta distancia</button></div>}
       </div>
 
