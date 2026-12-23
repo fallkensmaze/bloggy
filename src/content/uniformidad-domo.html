@@ -1,0 +1,61 @@
+<section id="imagen">
+  <h2>1. La imagen diaria</h2>
+  <p>La verificación diaria de una gammacámara se hace sin colimador y con una fuente puntual cerca del detector. La imagen no sale plana: el centro recibe muchas más cuentas que los bordes. Ese «domo» es geometría, no un defecto del detector, y hay que quitarlo antes de medir la uniformidad.</p>
+  <p>El ejemplo es un flood diario real (dos detectores, 10 millones de cuentas cada uno), sin ningún dato identificativo.</p>
+</section>
+<section id="pasos">
+  <h2>2. El cálculo, paso a paso</h2>
+  <ol>
+    <li>Sumar la matriz de 1024 × 1024 en bloques de 13 × 13 píxeles.</li>
+    <li>Ajustar un modelo del domo a todo el campo útil (UFOV), con el centro y la distancia libres.</li>
+    <li>Dividir la imagen por el modelo.</li>
+    <li>Máscara tipo NEMA, suavizado de 9 puntos y uniformidad integral (IU) y diferencial (DU) en campo central (CFOV) y útil (UFOV).</li>
+  </ol>
+</section>
+<section id="modelos">
+  <h2>3. Los dos modelos de domo</h2>
+  <p><b>Geométrico (cos³).</b> Inverso del cuadrado y proyección del detector. Con θ el ángulo con el que llega el fotón:</p>
+  <div class="tex">I(x,y)=I_0\cos^3\theta,\qquad \cos\theta=\frac{d}{\sqrt{d^2+(x-x_0)^2+(y-y_0)^2}}</div>
+  <p><b>Con oblicuidad.</b> Un fotón que entra inclinado recorre más cristal y tiene más probabilidad de ser absorbido. Con μt ≈ 2,33 (140 keV, NaI de 9,5 mm; es una aproximación que ignora dispersión, ventana de energía y encapsulado):</p>
+  <div class="tex">I(x,y)=I_0\cos^3\theta\;\frac{1-e^{-\mu t/\cos\theta}}{1-e^{-\mu t}}</div>
+</section>
+<section id="resultado">
+  <h2>4. Resultado</h2>
+  <figure><img data-img="detector1" alt="Detector 1: sin corregir, corregida con cos3 y con cos3 más oblicuidad"><figcaption>Detector 1. Ojo: la escala de la imagen sin corregir es más amplia.</figcaption></figure>
+  <figure><img data-img="detector2" alt="Detector 2: sin corregir, corregida con cos3 y con cos3 más oblicuidad"><figcaption>Detector 2.</figcaption></figure>
+  <table>
+    <thead><tr><th>Detector 1</th><th>IU CFOV</th><th>IU UFOV</th><th>DU CFOV</th><th>DU UFOV</th></tr></thead>
+    <tbody>
+      <tr><td>Sin corregir</td><td>25,27</td><td>34,94</td><td>5,84</td><td>6,96</td></tr>
+      <tr><td>cos³, distancia libre (386 mm)</td><td>3,28</td><td>3,69</td><td>2,14</td><td>2,73</td></tr>
+      <tr><td>Con oblicuidad, distancia libre (369 mm)</td><td>3,28</td><td>3,69</td><td>2,14</td><td>2,73</td></tr>
+      <tr><td>Cifras de la consola</td><td>4,44</td><td>4,99</td><td>2,36</td><td>2,68</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Detector 2</th><th>IU CFOV</th><th>IU UFOV</th><th>DU CFOV</th><th>DU UFOV</th></tr></thead>
+    <tbody>
+      <tr><td>Sin corregir</td><td>27,50</td><td>36,54</td><td>5,51</td><td>6,46</td></tr>
+      <tr><td>cos³, distancia libre (376 mm)</td><td>2,99</td><td>3,42</td><td>2,14</td><td>2,23</td></tr>
+      <tr><td>Con oblicuidad, distancia libre (360 mm)</td><td>2,99</td><td>3,41</td><td>2,14</td><td>2,23</td></tr>
+      <tr><td>Cifras de la consola</td><td>3,49</td><td>4,38</td><td>2,20</td><td>2,73</td></tr>
+    </tbody>
+  </table>
+  <p>Todas las cifras en %. La consola usa su propia corrección, que no está publicada.</p>
+</section>
+<section id="oblicuidad">
+  <h2>5. ¿Sirve de algo añadir la oblicuidad?</h2>
+  <p>Con la distancia libre, casi nada: el ajuste compensa la oblicuidad acortando la distancia unos 16 mm y la uniformidad sale igual. Con una sola imagen cercana no se pueden separar las dos cosas.</p>
+  <p>Solo se distinguen si la distancia se fija por medida. Fijándola en 385 mm:</p>
+  <table>
+    <thead><tr><th>d = 385 mm</th><th>IU CFOV</th><th>IU UFOV</th></tr></thead>
+    <tbody>
+      <tr><td>Detector 1, cos³</td><td>3,34</td><td>3,82</td></tr>
+      <tr><td>Detector 1, con oblicuidad</td><td>3,19</td><td>4,37</td></tr>
+      <tr><td>Detector 2, cos³</td><td>2,50</td><td>3,25</td></tr>
+      <tr><td>Detector 2, con oblicuidad</td><td>3,48</td><td>4,82</td></tr>
+    </tbody>
+  </table>
+  <figure><img data-img="perfil1" alt="Perfil horizontal del detector 1 con los dos modelos a 385 mm"><figcaption>Perfil horizontal del detector 1 con la distancia fija.</figcaption></figure>
+  <p>Unos milímetros de error en la distancia pesan tanto como la propia oblicuidad. Para decidir qué modelo es el correcto hace falta medir la distancia con precisión, o comparar con una adquisición con la fuente lejos.</p>
+</section>
