@@ -49,3 +49,6 @@
   .aprs-settings, .aprs-console { grid-template-columns: minmax(0, 1fr); }
   .aprs-packet-head time { margin-left: 0; width: 100%; }
 }
+
+/* iOS zooms the page when a focused field is under 16px. */
+@media (pointer: coarse) { .aprs-page input:not([type=range]):not([type=checkbox]), .aprs-page select, .aprs-page textarea { font-size: 16px; } }

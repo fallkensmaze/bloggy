@@ -12,6 +12,7 @@ import {
   updateProgress,
 } from '../utils/qcodes'
 import { morseOf, playMorse, morseSupported } from '../utils/morse'
+import { readChoice, readJson, writeValue } from '../utils/localSettings'
 import '../styles/qcodes.css'
 
 const STATS_KEY    = 'qcodes_stats'
@@ -28,7 +29,7 @@ const EMPTY_STATS = { correct: 0, wrong: 0, hinted: 0, streak: 0, best: 0 }
 
 function readStats() {
   try {
-    const s = JSON.parse(localStorage.getItem(STATS_KEY))
+    const s = readJson(STATS_KEY, null)
     if (s && typeof s.correct === 'number') return { ...EMPTY_STATS, ...s }
   } catch { /* ignore */ }
   return { ...EMPTY_STATS }
@@ -36,16 +37,12 @@ function readStats() {
 
 function readProgress() {
   try {
-    const p = JSON.parse(localStorage.getItem(PROGRESS_KEY))
+    const p = readJson(PROGRESS_KEY, null)
     if (p && typeof p === 'object') return p
   } catch { /* ignore */ }
   return {}
 }
 
-function readChoice(key, valid, fallback) {
-  const v = localStorage.getItem(key)
-  return valid.includes(v) ? v : fallback
-}
 
 // ── Selección de mazos ──────────────────────────────────────────────────────
 
@@ -94,9 +91,11 @@ function QCodes() {
   const total     = stats.correct + stats.wrong
 
   const { levelPool, pool } = useMemo(() => poolsFor(level, group), [level, group])
-  const summary = useMemo(() => masterySummary(levelPool, progress), [levelPool, progress])
+  const summary = useMemo(() => masterySummary(pool, progress), [pool, progress])
 
-  const revealed   = useMemo(() => question.hints.slice(0, hintsUsed), [question, hintsUsed])
+  // With a theme already chosen, the "theme" hint tells nothing.
+  const hints = useMemo(() => question.hints.filter(h => group === ALL_GROUPS || h.id !== 'tema'), [question, group])
+  const revealed   = useMemo(() => hints.slice(0, hintsUsed), [hints, hintsUsed])
   const eliminated = useMemo(() => new Set(revealed.flatMap(h => h.eliminate)), [revealed])
 
   // ── Preguntas ──
@@ -118,20 +117,20 @@ function QCodes() {
 
   const handleModeChange = (m) => {
     setMode(m)
-    localStorage.setItem(MODE_KEY, m)
+    writeValue(MODE_KEY, m)
     newQuestion({ mode: m })
   }
 
   const handleLevelChange = (l) => {
     setLevel(l)
-    localStorage.setItem(LEVEL_KEY, l)
+    writeValue(LEVEL_KEY, l)
     const next = poolsFor(l, group)
     newQuestion({ pool: next.pool, distractorPool: next.levelPool })
   }
 
   const handleGroupChange = (g) => {
     setGroup(g)
-    localStorage.setItem(GROUP_KEY, g)
+    writeValue(GROUP_KEY, g)
     const next = poolsFor(level, g)
     newQuestion({ pool: next.pool, distractorPool: next.levelPool })
   }
@@ -167,11 +166,11 @@ function QCodes() {
   const handleHint = useCallback(() => {
     if (answeredRef.current) return
     setHintsUsed(n => {
-      const next = Math.min(n + 1, question.hints.length)
+      const next = Math.min(n + 1, hints.length)
       hintsUsedRef.current = next
       return next
     })
-  }, [question])
+  }, [hints])
 
   const handleResetStats = () => {
     setStats({ ...EMPTY_STATS })
@@ -192,8 +191,8 @@ function QCodes() {
   useEffect(() => () => { if (stopAudioRef.current) stopAudioRef.current() }, [])
 
   // ── Persistencia ──
-  useEffect(() => { localStorage.setItem(STATS_KEY, JSON.stringify(stats)) }, [stats])
-  useEffect(() => { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)) }, [progress])
+  useEffect(() => { writeValue(STATS_KEY, stats) }, [stats])
+  useEffect(() => { writeValue(PROGRESS_KEY, progress) }, [progress])
 
   // ── Atajos de teclado ──
   // 1-4 / A-D responden · H pide pista · Enter o Espacio pasa a la siguiente
@@ -225,7 +224,7 @@ function QCodes() {
   }
 
   const { entry } = question
-  const hintsLeft = question.hints.length - hintsUsed
+  const hintsLeft = hints.length - hintsUsed
   const canPlay   = morseSupported()
 
   const refList = useMemo(() => {
@@ -427,7 +426,7 @@ function QCodes() {
               <i className="bi bi-life-preserver" style={{ marginRight: '6px' }} />
               {hintsLeft === 0
                 ? 'No quedan pistas'
-                : `Pista ${hintsUsed + 1} de ${question.hints.length} · ${question.hints[hintsUsed].label} (H)`}
+                : `Pista ${hintsUsed + 1} de ${hints.length} · ${hints[hintsUsed].label} (H)`}
             </button>
             {hintsUsed > 0 && (
               <span className="qc-hints-note">Con pista el acierto cuenta, pero la racha se queda como está.</span>

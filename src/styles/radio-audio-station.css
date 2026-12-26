@@ -27,7 +27,7 @@
 .ra-station .ra-stop { color: #ffc3be; border-color: #b66464; }
 .ra-console { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; padding: 1.2rem; border-radius: 9px; background: var(--bg-primary); border: 1px solid var(--border); }
 .ra-live strong { font-size: .95rem; }.ra-live p { margin: .4rem 0 0; font-size: .78rem; color: var(--text-muted); }
-.ra-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #78848c; margin-right: .6rem; }.ra-dot.ra-on { background: #85d6ab; }.ra-dot.ra-tx { background: #ffc369; }
+.ra-station .ra-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #78848c; margin-right: .6rem; }.ra-station .ra-dot.ra-on { background: #85d6ab; }.ra-station .ra-dot.ra-tx { background: #ffc369; }
 .ra-meter { height: 10px; background: var(--bg-secondary); border-radius: 5px; overflow: hidden; margin-top: .3rem; }.ra-meter div { height: 100%; background: #85d6ab; transition: width .1s; }.ra-meter .ra-clipping { background: #ed8b8b; }
 .ra-counters { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1.5rem; font-size: .75rem; color: var(--text-muted); }.ra-counters b { color: var(--text-primary); font-size: 1.1rem; margin-right: .25rem; }
 .ra-tones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0 1.4rem; }
@@ -39,7 +39,7 @@
 .ra-message-heading { display: flex; justify-content: space-between; gap: .8rem; font-size: .75rem; }.ra-message-heading time { color: var(--text-muted); font-size: .7rem; white-space: nowrap; }.ra-station .ra-confirmed { color: #85d6ab; }
 .ra-empty { color: var(--text-muted); font-size: .8rem; padding: .8rem 0; }.ra-peers { display: flex; flex-wrap: wrap; gap: .6rem; }.ra-peers button { text-align: left; }.ra-peers span { display: block; color: var(--text-muted); font-size: .7rem; margin-top: .3rem; }
 .ra-panel summary { cursor: pointer; font-size: .9rem; font-weight: 700; color: var(--accent-blue); }.ra-panel[open] summary { margin-bottom: 1.2rem; }.ra-calibration { margin-top: .5rem; }
-.ra-alert { padding: .8rem 1rem; border-left: 3px solid var(--accent-blue); background: var(--bg-secondary); font-size: .85rem; }.ra-error { border-color: #ed8b8b; color: #ffb4af; }.ra-invalid { color: #ffb4af; font-size: .75rem; }.ra-test-result { color: #85d6ab; font-size: .8rem; }
+.ra-alert { padding: .8rem 1rem; border-left: 3px solid var(--accent-blue); background: var(--bg-secondary); font-size: .85rem; }.ra-station .ra-error { border-color: #ed8b8b; color: #ffb4af; }.ra-invalid { color: #ffb4af; font-size: .75rem; }.ra-test-result { color: #85d6ab; font-size: .8rem; }
 .ra-guide p, .ra-guide li, .ra-calibration ~ p { font-size: .83rem; line-height: 1.75; }.ra-guide li { margin-bottom: .7rem; }.ra-guide ol { padding-left: 1.3rem; }.ra-events { font-size: .77rem; padding-left: 1.4rem; }.ra-events li { margin-bottom: .7rem; }.ra-events time { color: var(--accent-blue); }
 .ra-network-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
 .ra-network-heading h2 { margin-bottom: .35rem; }.ra-network-heading p { margin: 0; }
@@ -58,3 +58,6 @@
 .ra-network-card[aria-pressed=true] { outline: 1px solid var(--accent-blue); outline-offset: -1px; }.ra-network-detail { font-size: .82rem; padding: .7rem; border-radius: 6px; background: var(--bg-primary); }
 @media (max-width: 1000px) { .ra-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }.ra-header { flex-direction: column; gap: .2rem; }.ra-lab-link { margin-bottom: .8rem; } }
 @media (max-width: 700px) { .ra-station { padding: 1rem; }.ra-columns, .ra-console, .ra-audio-config { grid-template-columns: minmax(0, 1fr); }.ra-panel { padding: 1rem; }.ra-message-options { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }.ra-message-options label:first-child { grid-column: 1 / -1; }.ra-counters { gap: .75rem 1.3rem; }.ra-header h1 { font-size: 1.65rem; }.ra-lab-link { white-space: normal; } }
+
+/* iOS zooms the page when a focused field is under 16px. */
+@media (pointer: coarse) { .ra-station input:not([type=range]):not([type=checkbox]), .ra-station select, .ra-station textarea { font-size: 16px; } }

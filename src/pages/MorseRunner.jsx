@@ -142,8 +142,10 @@ export default function MorseRunner() {
     }
   }, [])
 
+  const startingRef = useRef(false)
   const handleStartStop = useCallback(async () => {
     const engine = engineRef.current
+    if (startingRef.current) return
     if (running) {
       engine.stop()
       await bridgeRef.current?.stop()
@@ -166,7 +168,17 @@ export default function MorseRunner() {
       }
     })
     bridgeRef.current = bridge
-    await bridge.start(volume)
+    startingRef.current = true
+    try {
+      await bridge.start(volume)
+    } catch (error) {
+      engine.stop()
+      await bridge.stop()
+      window.alert(`No se ha podido arrancar el audio: ${error.message || error.name}`)
+      return
+    } finally {
+      startingRef.current = false
+    }
     setRunning(true)
     setStats(engine.getStats())
     setTimeout(() => callRef.current?.focus(), 50)

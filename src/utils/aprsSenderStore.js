@@ -11,6 +11,7 @@
 
 import { doc, getDoc, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from '../firebase'
+import { CONTADOR_MAX } from './aprsSigner'
 
 export const COLECCION = 'APRS_PRIVADO'
 export const DOCUMENTO = 'emisor'
@@ -53,6 +54,7 @@ export function reservarContador() {
     const d = snap.exists() ? snap.data() : {}
     if (typeof d.secreto !== 'string' || !d.secreto) throw new Error('Guarda primero el secreto compartido.')
     const contador = (Number.isInteger(d.contador) ? d.contador : 0) + 1
+    if (contador > CONTADOR_MAX) throw new Error('El contador ha llegado al máximo: cambia el secreto y reinícialo.')
     tx.set(ref(), { contador, actualizado: serverTimestamp() }, { merge: true })
     return {
       contador,

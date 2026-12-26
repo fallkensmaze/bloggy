@@ -740,4 +740,24 @@ test('the live decode session batches rows and answers flush', () => {
   assert.ok(end?.complete && rows.at(-1).y1 === 240 && got.at(-1).type === 'flushed', got.map(e => e.type).join(','))
 })
 
+test('PD 90 and PD 180 decode from their VIS header', () => {
+  const sr = 48000
+  for (const modeId of ['pd90', 'pd180']) {
+    const m = SSTV_MODES[modeId], card = testCard(m.width, m.height)
+    const res = receive(encodeSstv(card, modeId, { sampleRate: sr }), sr, { chunk: 4096 })
+    const e = expectImage(res, modeId, { card, luma: 3.5, rgb: 6.5, label: modeId })
+    console.log(`      ${modeId} (${m.width}×${m.height}): ${fmt(e)}`)
+  }
+})
+test('a detuned picture joined without VIS is retuned from its sync pulses', () => {
+  const sr = 48000
+  const audio = synthesizeSegments(sstvSegments(cards.martin1, 'martin1'), { sampleRate: sr, offsetHz: 80 }).subarray(Math.round((0.2 + HEADER_SECONDS) * sr))
+  const rx = new SstvReceiver(sr)
+  rx.push(audio.subarray(0, 4096)); rx.forceStart('martin1', { atSample: 0 })
+  const img = rx.image
+  for (let i = 4096; i < audio.length; i += 4096) rx.push(audio.subarray(i, i + 4096))
+  assert.ok(Math.abs(rx.offset - 80) < 15, `tracked offset ${rx.offset.toFixed(1)} Hz`)
+  assert.ok(errors(img, cards.martin1.data, 320, [120, 240]).luma < 8, `lower half ${JSON.stringify(errors(img, cards.martin1.data, 320, [120, 240]))}`)
+})
+
 console.log(`\n${passed} SSTV assertions passed`)

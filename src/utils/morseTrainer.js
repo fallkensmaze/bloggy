@@ -287,6 +287,7 @@ export function buildKochSession({
   wpm = LCWO_DEFAULTS.charWpm,
   effWpm = LCWO_DEFAULTS.effWpm,
   extraGroupGap = LCWO_DEFAULTS.extraGroupGap,
+  required = [],
   rng = Math.random,
 } = {}) {
   const safeMinutes = Math.min(5, Math.max(1, Number(minutes) || LCWO_DEFAULTS.minutes))
@@ -307,6 +308,18 @@ export function buildKochSession({
       effWpm,
       extraWordGap: extraGroupGap,
     }).duration
+  }
+
+  // The advance recommendation needs the new characters to be heard at least
+  // three times; with a long deck pure chance often leaves them out.
+  if (required.length) {
+    const spots = groups.flatMap((group, g) => [...group].map((char, i) => ({ g, i, char }))).filter(s => !required.includes(s.char))
+    let present = groups.join('').split('').filter(char => required.includes(char)).length
+    for (let n = 0; present < 3 && spots.length; n++, present++) {
+      const [{ g, i }] = spots.splice(Math.floor(rng() * spots.length), 1)
+      groups[g] = groups[g].slice(0, i) + required[n % required.length] + groups[g].slice(i + 1)
+    }
+    seconds = morseTimeline(groups.join(' '), { wpm, effWpm, extraWordGap: extraGroupGap }).duration
   }
 
   return {

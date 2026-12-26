@@ -53,7 +53,7 @@ function CopyPanel({ pool, deck, lesson, progressRef, play, stop, playing, recor
     const d = reviewOnly ? buildReviewDrill({ pool, progress: progressRef.current }) : buildCopyDrill({
       pool,
       progress: progressRef.current,
-      mode: over.mode ?? mode,
+      mode: (over.mode ?? mode) === 'palabra' && !wordsFor(pool.map(e => e.char)).length ? 'grupo' : over.mode ?? mode,
       size: over.size ?? size,
     })
     setDrill(d ? { ...d, id: Date.now() + Math.random() } : null)

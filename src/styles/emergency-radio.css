@@ -36,11 +36,11 @@
 .em-segment { display: flex; gap: 3px; }
 .em-segment button { font-size: 11px; min-height: 32px; padding: 5px 9px; }
 .em-segment button[aria-pressed=true] { border-color: var(--em-cyan); color: var(--em-cyan); background: #88d2d811; }
-.em-network { width: 100%; aspect-ratio: 1000 / 650; display: block; border: 1px solid var(--border); border-radius: 8px; background: #222b35; touch-action: none; }
+.em-network { width: 100%; aspect-ratio: 1000 / 650; display: block; border: 1px solid var(--border); border-radius: 8px; background: #222b35; touch-action: pan-y; }
 .em-edge { stroke: #536375; stroke-width: 1.8; opacity: .7; }
 .em-edge.em-mpr-edge { stroke: var(--em-amber); stroke-width: 3; opacity: .95; }
 .em-edge.em-oneway { stroke: var(--em-amber); stroke-dasharray: 6 7; }
-.em-node { cursor: grab; outline: none; }
+.em-node { cursor: grab; outline: none; touch-action: none; }
 .em-node > circle:first-child { fill: #2d3c49; stroke: #99b6c1; stroke-width: 2.5; }
 .em-node-dot { fill: #c4dae4; }
 .em-node text { fill: #e0eaf1; font-size: 17px; font-family: var(--font-mono); }
@@ -139,3 +139,6 @@
 @media (max-width: 1150px) { .em-main-grid { grid-template-columns: minmax(0, 1fr) 250px; gap: 18px; }.em-inspector { padding-left: 17px; }.em-toolbar { flex-wrap: wrap; }.em-metrics > div { padding: 0 13px; } }
 @media (max-width: 900px) { .em-main-grid, .em-bottom-grid { grid-template-columns: 1fr; }.em-inspector { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--border); }.em-node-actions { justify-content: flex-start; }.em-node-actions label { max-width: 130px; }.em-node-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }.em-bottom-grid { gap: 26px; }.em-settings { border-top: 1px solid var(--border); padding-top: 24px; } }
 @media (max-width: 600px) { .emergency-lab { padding: 26px 17px 60px; }.em-header { gap: 12px; }.em-header p { font-size: 12px; }.em-clock { font-size: 17px; }.em-eyebrow span { margin-left: 8px; font-size: 9px; }.em-metrics { grid-template-columns: 1fr 1fr; gap: 18px 0; }.em-metrics > div:nth-child(3) { padding-left: 0; border-left: 0; }.em-metrics strong { font-size: 24px; }.em-toolbar > label { width: 100%; }.em-controls { gap: 6px; }.emergency-lab button { min-height: 42px; }.em-form-row { gap: 8px; }.em-node-facts { display: block; }.em-panel-heading { gap: 10px; }.em-segment button { font-size: 10px; padding: 5px 7px; }.em-legend { gap: 10px; }.em-network { min-height: 270px; }.em-hidden-demo button { min-height: 42px; }.em-inspector .em-panel-heading { margin-bottom: 12px; } }
+
+/* iOS zooms the page when a focused field is under 16px. */
+@media (pointer: coarse) { .emergency-lab input:not([type=range]):not([type=checkbox]), .emergency-lab select, .emergency-lab textarea { font-size: 16px; } }

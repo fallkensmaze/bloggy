@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
 import { signOut } from 'firebase/auth'
 import { auth, db } from '../firebase'
@@ -62,6 +62,9 @@ function RadioExam() {
     try { return localStorage.getItem(TEMA_KEY) || TODOS } catch { return TODOS }
   })
   const [modo, setModo]     = useState(() => readChoice(MODO_KEY, MODOS.map(m => m.id), 'practica'))
+  const enCurso = useRef(false)
+  const marcaEnCurso = useCallback(v => { enCurso.current = v }, [])
+  const puedeCambiar = () => !enCurso.current || window.confirm('Hay un simulacro a medias. ¿Abandonarlo?')
   const [tamano, setTamano] = useState(() => readNumber(TAMANO_KEY, { min: 1, max: 400, fallback: 20 }))
 
   const [progress, setProgress] = useState(() => readJson(PROGRESO_KEY, {}))
@@ -309,7 +312,7 @@ function RadioExam() {
             <div className="ra-chips" style={{ marginTop: '10px' }}>
               <button
                 className={`ra-btn ra-btn--sm${temaActivo === TODOS ? ' ra-btn--active' : ''}`}
-                onClick={() => setTemaId(TODOS)}
+                onClick={() => { if (temaActivo !== TODOS && puedeCambiar()) setTemaId(TODOS) }}
               >
                 <i className="bi bi-shuffle" /> Aleatorio ({temas.reduce((n, t) => n + t.preguntas.length, 0)})
               </button>
@@ -317,7 +320,7 @@ function RadioExam() {
                 <button
                   key={t.id}
                   className={`ra-btn ra-btn--sm${temaActivo === t.id ? ' ra-btn--active' : ''}`}
-                  onClick={() => setTemaId(t.id)}
+                  onClick={() => { if (temaActivo !== t.id && puedeCambiar()) setTemaId(t.id) }}
                   disabled={t.preguntas.length === 0}
                   title={t.error || `${t.preguntas.length} preguntas`}
                 >
@@ -333,7 +336,7 @@ function RadioExam() {
                 <button
                   key={m.id}
                   className={`ra-btn${modo === m.id ? ' ra-btn--active' : ''}`}
-                  onClick={() => setModo(m.id)}
+                  onClick={() => { if (modo !== m.id && puedeCambiar()) setModo(m.id) }}
                   title={m.hint}
                 >
                   <i className={`bi ${m.icono}`} /> {m.label}
@@ -369,7 +372,7 @@ function RadioExam() {
           {modo === 'practica' ? (
             <PracticePanel pool={pool} progress={progress} onResponder={registraPractica} />
           ) : (
-            <ExamPanel pool={pool} tamano={tamano} onTamano={setTamano} onFin={registraSimulacro} />
+            <ExamPanel pool={pool} tamano={tamano} onTamano={setTamano} onFin={registraSimulacro} onEnCurso={marcaEnCurso} />
           )}
         </>
       )}

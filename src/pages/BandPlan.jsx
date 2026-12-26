@@ -213,7 +213,7 @@ export default function BandPlan() {
       </div>
 
       {view === 'quick' && <QuickView bandId={bandId} />}
-      {view === 'plan' && <PlanView bandId={bandId} />}
+      {view === 'plan' && <PlanView key={bandId} bandId={bandId} />}
       {view === 'simplex' && <SimplexView bandId={bandId} />}
       {view === 'rpt' && <RepeaterView bandId={bandId} />}
 

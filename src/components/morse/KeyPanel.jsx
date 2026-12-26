@@ -5,9 +5,8 @@ import {
   classifyPress,
   createSidetone,
   prettyMorse,
-  symbolsFor,
-} from '../../utils/morse'
-import { buildCopyDrill, gradeCopy } from '../../utils/morseTrainer'
+  symbolsFor, resumeAudio } from '../../utils/morse'
+import { buildCopyDrill, gradeCopy, wordsFor } from '../../utils/morseTrainer'
 import { readChoice, writeValue } from '../../utils/localSettings'
 
 const MODES = [
@@ -79,7 +78,8 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
     hintedRef.current = false
     countedRef.current = false
     setCheat(false)
-    const m = over.mode ?? mode
+    const wanted = over.mode ?? mode
+    const m = wanted === 'palabra' && !wordsFor(pool.map(e => e.char)).length ? 'caracter' : wanted
     clearTimeout(timerRef.current)
     bufRef.current = ''
     textRef.current = ''
@@ -93,6 +93,7 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
   }, [pool, mode, progressRef, cancelPress])
 
   useEffect(() => { nextTarget() }, [nextTarget])
+  useEffect(() => { resumeAudio() }, []) // wake audio so the first dot sounds
 
   // ── Decodificación ──
   const commitChar = useCallback(() => {
@@ -143,6 +144,7 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
     if (!downRef.current) return
     const now = performance.now()
     toneRef.current?.up()
+    resumeAudio() // iOS only unlocks audio on the release of a touch
     downRef.current = false
     setDown(false)
     lastUpRef.current = now
@@ -217,6 +219,7 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
             className={`mr-btn mr-btn--sm${mode === m.id ? ' mr-btn--active' : ''}`}
             onClick={() => handleModeChange(m.id)}
             title={m.hint}
+            disabled={m.id === 'palabra' && !wordsFor(pool.map(e => e.char)).length}
           >
             {m.label}
           </button>

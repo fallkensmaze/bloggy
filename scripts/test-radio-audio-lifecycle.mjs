@@ -5,6 +5,7 @@ import { AudioStationProtocol } from '../src/utils/radioAudioStation.js'
 import { FRAME_TYPES as T } from '../src/utils/emergencyRadioAudio.js'
 
 const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
+globalThis.Worker = class { postMessage() {} terminate() {} }
 const globals = ['window', 'document', 'navigator', 'AudioWorkletNode', 'performance']
 const saved = new Map(globals.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
 const originalPerformance = globalThis.performance

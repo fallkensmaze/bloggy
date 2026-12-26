@@ -37,26 +37,24 @@ test('Sync acquisition survives reporting and mute resets, independently of CRC 
   assert.equal(rx.diagnostics().accepted, 1)
 })
 
-// Exercise the actual worklet at native sample rates without any browser-only
-// text encoders. Port messages are cloned/transferred just like a real worklet.
-let Processor
-globalThis.AudioWorkletProcessor = class {
-  constructor() { this.messages = []; this.port = { postMessage: (data, transfer = []) => this.messages.push(structuredClone(data, { transfer })) } }
-}
-globalThis.registerProcessor = (name, klass) => { assert.equal(name, 'radio-audio-capture'); Processor = klass }
+// The worker session at native sample rates, fed in audio-block pieces and
+// without any browser-only text encoders. Messages are cloned/transferred.
 const textEncoder = globalThis.TextEncoder; const textDecoder = globalThis.TextDecoder
+let createRadioSession
 try {
   globalThis.TextEncoder = undefined; globalThis.TextDecoder = undefined
-  await import('../src/worklets/radioCapture.worklet.js')
+  ;({ createRadioSession } = await import('../src/utils/radioDecodeSession.js'))
 } finally { globalThis.TextEncoder = textEncoder; globalThis.TextDecoder = textDecoder }
-const processor = rate => { globalThis.sampleRate = rate; return new Processor({ processorOptions: { baud: 300 } }) }
-const command = (p, data) => p.port.onmessage({ data })
+const processor = rate => {
+  const messages = []
+  const session = createRadioSession(rate, 300, (data, transfer = []) => messages.push(structuredClone(data, { transfer })))
+  return { messages, session, get recording() { return session.recording } }
+}
+const command = (p, data) => p.session.handle(data)
 function feed(p, count, rate, frequency = 1200) {
   for (let i = 0; i < count; i += 128) {
     const samples = Float32Array.from({ length: Math.min(128, count - i) }, (_, j) => 0.2 * Math.sin(2 * Math.PI * frequency * (i + j) / rate))
-    const output = new Float32Array(128)
-    assert.equal(p.process([[samples]], [[output]]), true)
-    assert.ok(output.every(x => x === 0), 'no microphone monitoring through speakers')
+    command(p, { type: 'pcm', samples })
   }
 }
 try {
@@ -99,7 +97,29 @@ try {
     const last = p.messages.at(-1)
     assert.deepEqual(last.tonesDb, [-100, -100]); assert.equal(last.receiving, false)
   })
-} finally {
-  delete globalThis.AudioWorkletProcessor; delete globalThis.registerProcessor; delete globalThis.sampleRate
-}
+} finally { /* nothing global to restore */ }
+
+// The worklet: copies audio in order, relays control messages after it, and
+// never lets the microphone reach the speakers.
+let Processor
+globalThis.sampleRate = 48000
+globalThis.AudioWorkletProcessor = class { constructor() { this.messages = []; this.port = { postMessage: data => this.messages.push(data) } } }
+globalThis.registerProcessor = (name, klass) => { assert.equal(name, 'radio-audio-capture'); Processor = klass }
+await import('../src/worklets/radioCapture.worklet.js')
+test('The capture worklet forwards audio before control messages, relays replies and outputs silence', () => {
+  const p = new Processor(), sent = []
+  const decoder = { postMessage: data => sent.push(data) }
+  p.port.onmessage({ data: { type: 'decoder', port: decoder } })
+  for (let i = 0; i < 20; i++) {
+    const output = new Float32Array(128)
+    assert.equal(p.process([[new Float32Array(128).fill(0.1)]], [[output]]), true)
+    assert.ok(output.every(x => x === 0))
+  }
+  p.port.onmessage({ data: { type: 'mute', value: true } })
+  assert.deepEqual(sent.map(m => m.type), ['pcm', 'pcm', 'mute'])
+  assert.equal(sent[0].samples.length + sent[1].samples.length, 2560)
+  decoder.onmessage({ data: { type: 'level', db: -20 } })
+  assert.equal(p.messages.at(-1).db, -20)
+})
+delete globalThis.AudioWorkletProcessor; delete globalThis.registerProcessor; delete globalThis.sampleRate
 console.log(`\n${checks} audio-diagnostic checks passed.`)

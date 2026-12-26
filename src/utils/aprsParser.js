@@ -105,7 +105,7 @@ function parsePositionBlock(r, s) {
     if (t >= 0 && ((t >> 3) & 3) === 2) {
       r.altitude = 1.002 ** (c * 91 + sp) * FT_M; // GGA source: cs is altitude
     } else if (c <= 89) {
-      if (c > 0) r.course = c * 4
+      r.course = c === 0 ? 360 : c * 4
       r.speed = (1.08 ** sp - 1) * KNOT_KMH
     } else if (s[10] === '{') {
       r.range = 2 * 1.08 ** sp * MPH_KMH; // miles → km
@@ -126,7 +126,7 @@ function parseWeatherFields(s, wx, windSeen = false) {
     const raw = s.slice(i + 1, i + 1 + width)
     if (raw.length < width) break
     const missing = /^[. ]+$/.test(raw)
-    if (!missing && !/^-?\d+$/.test(raw)) break
+    if (!missing && !(key === 't' ? /^-?\d+$/ : /^\d+$/).test(raw)) break
     i += 1 + width
     if (key === 's') {
       if (!windSeen) { windSeen = true; if (!missing) wx.windSpeed = Number(raw) * MPH_KMH; }
@@ -175,6 +175,8 @@ function finishPosition(r, rest, compressed) {
     delete r.course
     delete r.speed
   }
+  // Once wind has been given (even as dots), a later `s` field means snow.
+  let windSeen = wx?.windSpeed !== undefined
   if (!compressed) {
     const ext = /^(\d{3}|\.{3}| {3})\/(\d{3}|\.{3}| {3})/.exec(rest)
     if (ext) {
@@ -182,6 +184,7 @@ function finishPosition(r, rest, compressed) {
       const cse = /^\d+$/.test(ext[1]) ? Number(ext[1]) : null
       const spd = /^\d+$/.test(ext[2]) ? Number(ext[2]) : null
       if (isWx) {
+        windSeen = true
         if (cse !== null) wx.windDirection = cse
         if (spd !== null) wx.windSpeed = spd * MPH_KMH
       } else {
@@ -193,11 +196,17 @@ function finishPosition(r, rest, compressed) {
     }
   }
   if (isWx) {
-    rest = parseWeatherFields(rest, wx, wx.windSpeed !== undefined)
+    rest = parseWeatherFields(rest, wx, windSeen)
     r.type = 'weather'
     r.weather = wx
   }
   setComment(r, extractAltitude(r, rest))
+}
+
+// Trackers without a fix send 000000z: warn, but keep the position that follows.
+function readTimestamp(r, s) {
+  try { r.timestamp = parseTimestamp(s) }
+  catch (e) { if (!(e instanceof AprsError)) throw e; r.error = e.message }
 }
 
 function parsePositionPacket(r, info) {
@@ -206,7 +215,7 @@ function parsePositionPacket(r, info) {
   r.messaging = dti === '=' || dti === '@'
   let body = info.slice(1)
   if (dti === '/' || dti === '@') {
-    r.timestamp = parseTimestamp(body.slice(0, 7))
+    readTimestamp(r, body.slice(0, 7))
     body = body.slice(7)
   }
   const { rest, compressed } = parsePositionBlock(r, body)
@@ -318,7 +327,7 @@ function parseObject(r, info) {
   const m = /^;(.{9})([*_])/.exec(info)
   if (!m) fail('Objeto mal formado')
   r.object = { name: m[1].trim(), alive: m[2] === '*' }
-  r.timestamp = parseTimestamp(info.slice(11, 18))
+  readTimestamp(r, info.slice(11, 18))
   const { rest, compressed } = parsePositionBlock(r, info.slice(18))
   finishPosition(r, rest, compressed)
   if (r.weather) r.type = 'object'

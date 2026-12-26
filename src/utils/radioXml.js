@@ -29,7 +29,7 @@ export function decodeEntities(texto) {
       const code = cuerpo[1] === 'x' || cuerpo[1] === 'X'
         ? parseInt(cuerpo.slice(2), 16)
         : parseInt(cuerpo.slice(1), 10)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : todo
+      return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : todo
     }
     const valor = ENTIDADES[cuerpo.toLowerCase()]
     return valor === undefined ? todo : valor
@@ -55,12 +55,14 @@ export function parseXml(fuente) {
   const src = String(fuente ?? '').trim()
   if (!src) throw new Error('el XML está vacío')
 
-  const raiz = { name: '#raiz', attrs: {}, text: '', children: [] }
+  const raiz = { name: '#raiz', attrs: {}, text: '', children: [], parts: [] }
   const pila = [raiz]
   const actual = () => pila[pila.length - 1]
   const addText = (t, crudo = false) => {
     if (!t) return
-    actual().text += crudo ? t : decodeEntities(t)
+    const value = crudo ? t : decodeEntities(t)
+    actual().text += value
+    actual().parts.push(value)
   }
 
   let i = 0
@@ -95,7 +97,14 @@ export function parseXml(fuente) {
       continue
     }
 
-    const gt = src.indexOf('>', lt)
+    // A `>` inside a quoted attribute does not close the tag.
+    let gt = -1
+    for (let j = lt + 1, quote = ''; j < src.length; j++) {
+      const ch = src[j]
+      if (quote) { if (ch === quote) quote = '' }
+      else if ((ch === '"' || ch === "'") && /=\s*$/.test(src.slice(lt, j))) quote = ch
+      else if (ch === '>') { gt = j; break }
+    }
     if (gt < 0) throw new Error('hay una etiqueta sin cerrar («<» sin «>»)')
     const cuerpo = src.slice(lt + 1, gt).trim()
 
@@ -111,8 +120,9 @@ export function parseXml(fuente) {
       const decl = solo ? cuerpo.slice(0, -1) : cuerpo
       const nombre = (decl.match(/^[\w:.-]+/) || [''])[0].toLowerCase()
       if (!nombre) throw new Error('hay una etiqueta sin nombre')
-      const nodo = { name: nombre, attrs: parseAtributos(decl.slice(nombre.length)), text: '', children: [] }
+      const nodo = { name: nombre, attrs: parseAtributos(decl.slice(nombre.length)), text: '', children: [], parts: [] }
       actual().children.push(nodo)
+      actual().parts.push(nodo)
       if (!solo) pila.push(nodo)
     }
     i = gt + 1
@@ -120,6 +130,20 @@ export function parseXml(fuente) {
 
   if (pila.length !== 1) throw new Error(`falta cerrar <${actual().name}>`)
   return raiz
+}
+
+const SUPER = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻' }
+const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋' }
+
+// Text of a node with its inline children in place: 10<sup>6</sup> is 10⁶.
+function textoDe(nodo) {
+  return nodo.parts.map(part => {
+    if (typeof part === 'string') return part
+    const inner = textoDe(part)
+    const map = part.name === 'sup' ? SUPER : part.name === 'sub' ? SUB : null
+    if (!map) return inner
+    return [...inner].every(c => c in map) ? [...inner].map(c => map[c]).join('') : `${part.name === 'sup' ? '^' : '_'}${inner}`
+  }).join('')
 }
 
 const hijos = (nodo, nombre) => nodo.children.filter(c => c.name === nombre)
@@ -180,12 +204,12 @@ export function parseTemaXml(xml) {
 
   bloques.forEach((bloque, indice) => {
     const etiqueta = `pregunta ${indice + 1}`
-    const enunciado = limpia(hijos(bloque, 'enunciado').map(n => n.text).join(' ') || bloque.text)
+    const enunciado = limpia(hijos(bloque, 'enunciado').map(textoDe).join(' ') || bloque.text)
     const opciones = hijos(bloque, 'opcion').map(n => ({
-      texto: limpia(n.text),
+      texto: limpia(textoDe(n)),
       correcta: esVerdad(n.attrs.correcta),
     }))
-    const nota = limpia(hijos(bloque, 'nota').map(n => n.text).join(' '))
+    const nota = limpia(hijos(bloque, 'nota').map(textoDe).join(' '))
 
     if (!enunciado) { avisos.push(`${etiqueta}: sin <enunciado>, se descarta.`); return }
     if (opciones.length < 2) { avisos.push(`${etiqueta}: menos de dos <opcion>, se descarta.`); return }

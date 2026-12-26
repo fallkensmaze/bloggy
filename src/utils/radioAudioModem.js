@@ -50,8 +50,9 @@ export function viterbi(soft, count) {
   const steps = count + 6
   let metric = new Float64Array(64).fill(-Infinity); metric[0] = 0
   const from = new Uint8Array(steps * 64)
+  let next = new Float64Array(64)
   for (let t = 0; t < steps; t++) {
-    const r0 = soft[2 * t], r1 = soft[2 * t + 1]; const next = new Float64Array(64)
+    const r0 = soft[2 * t], r1 = soft[2 * t + 1]
     for (let state = 0; state < 64; state++) {
       const b = state & 1; const p0 = state >> 1; const p1 = p0 | 32
       const o0 = OUT[(p0 << 1) | b], o1 = OUT[((p1 << 1) | b) & 127]
@@ -59,7 +60,7 @@ export function viterbi(soft, count) {
       const m1 = metric[p1] + (o1[0] ? r0 : -r0) + (o1[1] ? r1 : -r1)
       if (m1 > m0) { next[state] = m1; from[t * 64 + state] = 1 } else next[state] = m0
     }
-    metric = next
+    const spare = metric; metric = next; next = spare
   }
   const bits = new Array(steps); let state = 0
   for (let t = steps - 1; t >= 0; t--) { bits[t] = state & 1; state = (state >> 1) | (from[t * 64 + state] ? 32 : 0) }

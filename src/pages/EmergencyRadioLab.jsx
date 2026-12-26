@@ -75,7 +75,7 @@ export default function EmergencyRadioLab() {
   function probe(simultaneous) {
     stopAudio(); setRunning(false); setError('')
     const positions = createScenario('hidden')
-    if (scenario === 'hidden') positions[2].powerDb = sim.node(2).powerDb
+    if (scenario === 'hidden') positions.slice(0, 3).forEach((p, i) => { const { x, y, powerDb } = sim.node(i); Object.assign(p, { x, y, powerDb }) })
     const next = new EmergencyRadioSimulation(positions, { ...config, automatic: false })
     next.advance(0.1); next.probe([0, 2], 1, simultaneous)
     next.advance(4 + 672 / config.baud)
@@ -221,7 +221,7 @@ export default function EmergencyRadioLab() {
         <details className="em-routes"><summary>Tabla de rutas de {node.label}</summary><div className="em-table-scroll"><table><thead><tr><th>Destino</th><th>Siguiente</th><th>Saltos</th></tr></thead><tbody>
           {[...node.routes].sort(([a], [b]) => a - b).map(([id, r]) => <tr key={id}><td>{sim.label(id)}</td><td>{sim.label(r.next)}</td><td>{r.hops}</td></tr>)}
           {!node.routes.size && <tr><td colSpan="3">Las rutas aparecen al recibir información.</td></tr>}</tbody></table></div></details>
-        <div className="em-hidden-demo"><h3>Prueba de terminal oculto</h3><p>A y C alcanzan a B, pero no se oyen entre sí. Compara el mismo mensaje de prueba con y sin solapamiento.</p>
+        <div className="em-hidden-demo"><h3>Prueba de terminal oculto</h3><p>A y C alcanzan a B, pero no se oyen entre sí. Compara el mismo mensaje de prueba con y sin solapamiento. En este escenario no hay balizas automáticas: solo se emite al pulsar uno de estos dos botones o al enviar un mensaje.</p>
           <button onClick={() => probe(true)}>A y C a la vez</button><button onClick={() => probe(false)}>A y C por turnos</button>
           <small>Abre el escenario de tres estaciones. No reproduce sonido automáticamente.</small></div>
       </aside>

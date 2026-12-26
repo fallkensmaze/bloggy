@@ -435,9 +435,10 @@ export function lookup(text) {
     channel: channelName(hz), simplex: null, repeater: null, warnings: [],
   }
   const rpt = isRepeaterOutput(band.id, hz)
-  if (ch?.repeater) {
-    result.repeater = rpt ?? { name: ch.name, out: hz, in: hz + band.repeaterShift }
-  }
+  if (rpt) result.repeater = rpt
+  else if (ch?.repeater) result.warnings.push(`${ch.name} no es un canal de repetidor del plan.`)
+  const inputOf = repeaterChannels(band.id).find((r) => r.in === hz)
+  if (inputOf && !ch?.repeater) result.warnings.push(`Entrada del repetidor ${inputOf.name} (salida ${formatMHz(inputOf.out)} MHz): no usar para símplex.`)
   const simplex = simplexChannels(band.id).find((c) => c.hz === hz)
   if (simplex) result.simplex = simplex
   if (result.channel == null && result.segment && ['simplex', 'rptin', 'rptout'].includes(result.segment.kind)) {

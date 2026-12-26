@@ -1,45 +1,32 @@
-import { AudioResampler, FskAudioReceiver } from '../utils/radioAudioModem.js'
-import { SAMPLE_RATE } from '../utils/emergencyRadioAudio.js'
-
+// Only copies microphone samples to the decoding Web Worker (through
+// `decoder`, a MessagePort) and relays its messages back to the page, so the
+// audio thread never stalls. Control messages travel the same way, in order.
 class RadioCaptureProcessor extends AudioWorkletProcessor {
-  constructor(options) {
+  constructor() {
     super()
-    this.receiver = new FskAudioReceiver(options.processorOptions.baud)
-    this.resampler = new AudioResampler(sampleRate)
-    this.muted = false; this.count = 0; this.power = 0; this.clips = 0
-    this.recording = null
+    this.chunk = new Float32Array(2048); this.at = 0; this.decoder = null
     this.port.onmessage = ({ data }) => {
-      if (data.type === 'mute') { this.muted = data.value; this.receiver.reset(); this.resampler.reset(); this.recording = null }
-      if (data.type === 'record' && !this.muted) {
-        // Explicit opt-in only: bounded to ten seconds, never a rolling recording.
-        this.recording = { id: data.id, samples: new Float32Array(SAMPLE_RATE * 10), count: 0, before: this.receiver.diagnostics() }
+      if (data.type === 'decoder') {
+        this.decoder = data.port
+        this.decoder.onmessage = event => this.port.postMessage(event.data)
+      } else {
+        this.flush()
+        this.decoder?.postMessage(data)
       }
-      if (data.type === 'cancel-record') this.recording = null
     }
+  }
+  flush() {
+    if (!this.at) return
+    const samples = this.chunk.slice(0, this.at)
+    this.decoder?.postMessage({ type: 'pcm', samples }, [samples.buffer])
+    this.at = 0
   }
   process(inputs) {
     const samples = inputs[0]?.[0]
     if (!samples?.length) return true
-    for (const x of samples) { this.power += x * x; this.count++; if (Math.abs(x) > 0.98) this.clips++ }
-    if (!this.muted) {
-      const pcm = this.resampler.push(samples)
-      for (const frame of this.receiver.push(pcm)) this.port.postMessage({ type: 'frame', ...frame })
-      if (this.recording) {
-        const r = this.recording
-        const n = Math.min(pcm.length, r.samples.length - r.count)
-        r.samples.set(pcm.subarray(0, n), r.count); r.count += n
-        if (r.count === r.samples.length) {
-          this.recording = null
-          this.port.postMessage({ type: 'recording', id: r.id, samples: r.samples, sampleRate: SAMPLE_RATE,
-            before: r.before, after: this.receiver.diagnostics() }, [r.samples.buffer])
-        }
-      }
-    }
-    if (this.count >= sampleRate / 10) {
-      this.port.postMessage({ type: 'level', db: 10 * Math.log10(Math.max(1e-10, this.power / this.count)), clipping: this.clips > this.count * 0.01,
-        receiving: !this.muted && this.receiver.receiving, ...this.receiver.diagnostics(),
-        recordingSeconds: this.recording ? this.recording.count / SAMPLE_RATE : null })
-      this.count = 0; this.power = 0; this.clips = 0
+    for (let i = 0; i < samples.length; i++) {
+      this.chunk[this.at++] = samples[i]
+      if (this.at === this.chunk.length) this.flush()
     }
     // The capture node emits silence. Microphone monitoring is never connected
     // to speakers, preventing an audio feedback loop.

@@ -21,11 +21,14 @@ export class MorseRunnerAudioBridge {
   async start(volume = 0.8) {
     if (this.active) return
     const AudioCtx = window.AudioContext || window.webkitAudioContext
-    this.ctx = new AudioCtx()
-    await this.ctx.audioWorklet.addModule(workletUrl)
-    if (this.ctx.state === 'suspended') {
-      await this.ctx.resume()
-    }
+    const ctx = new AudioCtx()
+    this.ctx = ctx
+    // Resume inside the tap: iOS refuses it after an await.
+    const resumed = ctx.resume()
+    resumed?.catch(() => {})
+    await ctx.audioWorklet.addModule(workletUrl)
+    await resumed
+    if (this.ctx !== ctx) return // stopped while loading
 
     this.node = new AudioWorkletNode(this.ctx, 'morse-runner-processor', {
       numberOfInputs: 0,

@@ -144,7 +144,8 @@ function LearnPanel({
     wpm: charWpm,
     effWpm,
     extraGroupGap,
-  }), [pool, minutes, groupMode, charWpm, effWpm, extraGroupGap])
+    required: newChars,
+  }), [pool, minutes, groupMode, charWpm, effWpm, extraGroupGap, newChars])
 
   const startSession = () => {
     const next = session || { ...makeSession(), id: crypto.randomUUID() }
@@ -173,6 +174,9 @@ function LearnPanel({
 
   const stopSession = () => {
     stop()
+    // Stopping abandons the practice: the next one is new and unassisted.
+    setSession(null)
+    playsRef.current = 0
     setRunning(false)
     setFinished(false)
     setElapsed(0)

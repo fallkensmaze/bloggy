@@ -40,9 +40,9 @@ export const LEVELS = [
 export const QCODES = [
   {
     code: 'QRA', group: 'info', level: 'esencial',
-    meaning: 'El nombre de tu estación (u operador)',
+    meaning: 'El nombre de tu estación',
     question: '¿Cuál es el nombre de tu estación?',
-    example: '«La QRA de esta estación es Radio Club Henares» — sirve para dar el nombre de la estación o del operador.',
+    example: '«La QRA de esta estación es Radio Club Henares» — da el nombre de la estación, no el del operador.',
     mnemonic: 'La A de «Alias»: tu QRA es cómo se llama tu estación.',
   },
   {

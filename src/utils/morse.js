@@ -207,8 +207,9 @@ function getContext() {
   if (typeof window === 'undefined') return null
   const Ctor = window.AudioContext || window.webkitAudioContext
   if (!Ctor) return null
-  if (!audioCtx) audioCtx = new Ctor()
-  if (audioCtx.state === 'suspended') audioCtx.resume()
+  if (!audioCtx || audioCtx.state === 'closed') audioCtx = new Ctor()
+  // iOS also reports 'interrupted' after a call or the lock screen.
+  if (audioCtx.state !== 'running') audioCtx.resume()?.catch(() => {})
   return audioCtx
 }
 

@@ -375,3 +375,6 @@
     .qc-options { grid-template-columns: 1fr; }
     .qc-stats-grid { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* iOS zooms the page when a focused field is under 16px. */
+@media (pointer: coarse) { [class^="qc-"] input:not([type=range]):not([type=checkbox]), [class^="qc-"] select, [class^="qc-"] textarea { font-size: 16px; } }

@@ -23,8 +23,9 @@ function claseRevision(pregunta, elegidas, idx) {
  * nota y revisión pregunta a pregunta. Los fallos alimentan el repaso adaptativo
  * de la práctica, igual que si se hubieran fallado allí.
  */
-function ExamPanel({ pool, tamano, onTamano, onFin }) {
+function ExamPanel({ pool, tamano, onTamano, onFin, onEnCurso }) {
   const [fase, setFase] = useState('config')      // config · curso · resultado
+  useEffect(() => { onEnCurso?.(fase === 'curso'); return () => onEnCurso?.(false) }, [fase, onEnCurso])
   const [tanda, setTanda] = useState([])
   const [respuestas, setRespuestas] = useState([])
   const [actual, setActual] = useState(0)
@@ -96,7 +97,7 @@ function ExamPanel({ pool, tamano, onTamano, onFin }) {
           ))}
           <button
             className={`ra-btn${tamano >= maximo ? ' ra-btn--active' : ''}`}
-            onClick={() => onTamano(maximo)}
+            onClick={() => onTamano(400)}
           >
             Todas ({maximo})
           </button>

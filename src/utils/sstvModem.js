@@ -1,5 +1,5 @@
 // SSTV (slow-scan television) encoder and streaming receiver for Robot 36/72,
-// Martin M1/M2, Scottie S1/S2 and PD120. Pure and sample-rate agnostic, like
+// Martin M1/M2, Scottie S1/S2 and PD90/120/180. Pure and sample-rate agnostic, like
 // aprsModem.js, so the same code runs in the AudioWorklet, on decoded audio
 // files and in the Node suite. Pixel frequency is 1500 Hz (black) … 2300 Hz (white).
 
@@ -34,10 +34,20 @@ export const SSTV_MODES = Object.freeze({
     scanLines: 256, rowsPerLine: 1, lineMs: 277.692, syncMs: 9, preSyncMs: 9, syncOffsetMs: 179.128,
     porchMs: 1.5, scanMs: 88.064, family: 'scottie'
   }),
+  pd90: Object.freeze({
+    id: 'pd90', name: 'PD 90', vis: 99, width: 320, height: 256,
+    scanLines: 128, rowsPerLine: 2, lineMs: 703.04, syncMs: 20, preSyncMs: 0, syncOffsetMs: 0,
+    porchMs: 2.08, scanMs: 170.24, family: 'pd'
+  }),
   pd120: Object.freeze({
     id: 'pd120', name: 'PD 120', vis: 95, width: 640, height: 496,
     scanLines: 248, rowsPerLine: 2, lineMs: 508.48, syncMs: 20, preSyncMs: 0, syncOffsetMs: 0,
     porchMs: 2.08, scanMs: 121.6, family: 'pd'
+  }),
+  pd180: Object.freeze({
+    id: 'pd180', name: 'PD 180', vis: 96, width: 640, height: 496,
+    scanLines: 248, rowsPerLine: 2, lineMs: 754.24, syncMs: 20, preSyncMs: 0, syncOffsetMs: 0,
+    porchMs: 2.08, scanMs: 183.04, family: 'pd'
   })
 })
 const BY_VIS = new Map(Object.values(SSTV_MODES).map(m => [m.vis, m]))
@@ -896,7 +906,7 @@ export class SstvReceiver {
     this.ry.fill(128); this.by.fill(128)
     this.ryHist[0].fill(128); this.ryHist[1].fill(128)
     this.byHist[0].fill(128); this.byHist[1].fill(128)
-    this.chromaPairs = 0; this.sepPol = parityPrior
+    this.chromaPairs = 0; this.sepPol = parityPrior; this.syncHz = []
     this.events.push({ type: 'start', mode: mode.id, name: mode.name, width: mode.width, height: mode.height, vis: mode.vis, offsetHz: this.offset })
   }
 
@@ -951,6 +961,23 @@ export class SstvReceiver {
       if (freq[j & mask] !== 0 && freq[(j - 1) & mask] !== 0 && g >= 1350 && gp < 1350) return j - 1 + (1350 - gp) / (g - gp)
     }
     return bj
+  }
+
+  // Every sync pulse is a 1200 Hz reference: follow a detuned or drifting
+  // receiver (and correct a VIS-less start, which assumes no offset).
+  trackOffset(syncStart, S) {
+    if (this.manualOffsetHz !== null || this.gain !== 1) return
+    const len = this.demodBandWindow(syncStart + 0.25 * S, syncStart + 0.75 * S, 1200 + this.offset, this.hlow, this.lowTaps, this.lowHalf, this._lowR, this._lowI, this.lowFreqBuf)
+    if (!len) return
+    const hz = this.robustMean(this.lowFreqBuf, 0, len, false) - 1200
+    // Echo and noise give scattered readings: move only when three pulses in a
+    // row agree, and leave small differences alone.
+    const seen = this.syncHz
+    seen.push(hz); if (seen.length > 3) seen.shift()
+    if (seen.length < 3 || Math.max(...seen) - Math.min(...seen) > 12) return
+    const error = (seen[0] + seen[1] + seen[2]) / 3 - this.offset
+    if (Math.abs(error) < 12 || Math.abs(error) > 100) return
+    this.offset = clamp(this.offset + 0.3 * error, -150, 150)
   }
 
   // Lost audio shifts every later sync by an arbitrary amount. Scan half a line
@@ -1019,6 +1046,7 @@ export class SstvReceiver {
       this.histX[this.histAt] = lineIdx; this.histY[this.histAt] = start
       this.histAt = (this.histAt + 1) & 15; this.histN = Math.min(16, this.histN + 1)
       fit = this.fit()
+      this.trackOffset(start + syncOff, S)
     }
 
     const lineStart = fit ? fit.a + fit.b * lineIdx : start ?? e
@@ -1393,7 +1421,7 @@ function slantForMode(mode, cum, nb, binS) {
 // Circular PCM buffer kept strictly in local memory so a reception can be
 // re-decoded with manual slant/phase/offset/mode or exported as WAV.
 export class AudioRingRecorder {
-  constructor(sampleRate, maxSeconds = 165) {
+  constructor(sampleRate, maxSeconds = 210) {
     this.sampleRate = sampleRate
     this.capacity = Math.max(Math.round(sampleRate * 2), Math.ceil(sampleRate * maxSeconds))
     this.buf = new Float32Array(this.capacity)

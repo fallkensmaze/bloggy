@@ -52,7 +52,7 @@ export async function redecodeSstvAudioAsync(samples, sampleRate, {
   return { images, unknownVis }
 }
 
-const MAX_RECORD_SECONDS = 165 // covers PD120 (127 s) and Martin M1 (115 s) with margin
+const MAX_RECORD_SECONDS = 210 // covers PD180 (188 s) with margin
 
 // The microphone is decoded inside an AudioWorklet; nothing is uploaded anywhere.
 export class BrowserSstvReceiver {

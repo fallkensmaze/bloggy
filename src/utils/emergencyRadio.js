@@ -413,6 +413,12 @@ export class EmergencyRadioSimulation {
     }
     if (reliable(p)) n.trafficUntil = Math.max(n.trafficUntil, this.time + 2 + 31 * 8 / this.config.baud)
     if (p.next !== n.id) return
+    // Never confirm a hop for a frame that is then dropped: the previous node
+    // would stop retrying. Room is needed for the acknowledgment and the frame.
+    if (reliable(p) && p.dst !== n.id && !n.seen.has(key) && (p.ttl <= 1 || n.queue.filter(e => !isControl(e.packet)).length >= 47)) {
+      this.stats.discarded++
+      return
+    }
     if (reliable(p)) {
       this.enqueue(n, this.packet(n, T.LINK_ACK,
         [p.type, p.origin, p.epoch >> 8, p.epoch & 255, p.seq >> 8, p.seq & 255, p.attempt],

@@ -2,6 +2,7 @@ import captureUrl from '../worklets/radioCapture.worklet.js?worker&url'
 import { SAMPLE_RATE } from './emergencyRadioAudio.js'
 import { voxAudio } from './radioAudioModem.js'
 import { AudioStationProtocol } from './radioAudioStation.js'
+import { openMicrophone, holdScreen } from './micCapture.js'
 
 const now = () => performance.now() / 1000
 
@@ -24,16 +25,20 @@ export class BrowserRadioAudio {
     try {
       await this.context.resume()
       if (this.closed) return
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: {
-        channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false,
-        ...(this.config.deviceId ? { deviceId: { exact: this.config.deviceId } } : {})
-      } })
+      const mic = await openMicrophone(this.config.deviceId, { channelCount: { ideal: 1 } })
+      this.stream = mic.stream
+      if (mic.missing) { this.config = { ...this.config, deviceId: '' }; this.callbacks.onDeviceMissing?.() }
       if (this.closed) { this.stream.getTracks().forEach(t => t.stop()); return }
       await this.context.audioWorklet.addModule(captureUrl)
       if (this.closed) return
       this.capture = new AudioWorkletNode(this.context, 'radio-audio-capture', { channelCount: 1, channelCountMode: 'explicit',
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { baud: this.config.baud } })
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
       this.capture.onprocessorerror = () => this.stopWithReason('El procesador de audio ha fallado. Detén y vuelve a activar la estación.')
+      this.decoder = new Worker(new URL('../workers/radioDecoder.worker.js', import.meta.url), { type: 'module' })
+      this.decoder.onerror = () => this.stopWithReason('El decodificador ha fallado. Detén y vuelve a activar la estación.')
+      const link = new MessageChannel()
+      this.decoder.postMessage({ type: 'init', sampleRate: this.context.sampleRate, baud: this.config.baud, port: link.port2 }, [link.port2])
+      this.capture.port.postMessage({ type: 'decoder', port: link.port1 }, [link.port1])
       this.input = this.context.createMediaStreamSource(this.stream)
       this.highpass = this.context.createBiquadFilter(); this.highpass.type = 'highpass'; this.highpass.frequency.value = 300
       this.lowpass = this.context.createBiquadFilter(); this.lowpass.type = 'lowpass'; this.lowpass.frequency.value = 3000
@@ -70,9 +75,7 @@ export class BrowserRadioAudio {
       document.addEventListener('visibilitychange', this.visibilityHandler)
       window.addEventListener('pagehide', this.pageHandler)
       this.timer = setInterval(() => this.tick(), 100)
-      if (navigator.wakeLock?.request) {
-        try { this.wakeLock = await navigator.wakeLock.request('screen'); if (this.closed) await this.wakeLock.release() } catch { /* screen lock is optional */ }
-      }
+      this.releaseScreen = holdScreen(() => this.active)
       if (this.closed) return
       this.captureInfo = { sampleRate: this.context.sampleRate, settings: track.getSettings() }
       this.callbacks.onStarted?.(this.captureInfo); this.notify()
@@ -143,10 +146,11 @@ export class BrowserRadioAudio {
     window.removeEventListener('pagehide', this.pageHandler)
     if (this.source) { this.source.onended = null; try { this.source.stop() } catch { /* already ended */ } this.source.disconnect(); this.source = null }
     if (this.capture) { this.capture.port.onmessage = null; this.capture.port.close(); this.capture.disconnect() }
+    this.decoder?.terminate()
     this.input?.disconnect(); this.highpass?.disconnect(); this.lowpass?.disconnect()
     this.stream?.getTracks().forEach(t => { t.onended = null; t.stop() })
     this.protocol.stop(now()); this.callbacks.onTransmit?.(false); this.notify()
     if (this.context) { this.context.onstatechange = null; try { await this.context.close() } catch { /* closed */ } }
-    try { await this.wakeLock?.release() } catch { /* already released */ }
+    this.releaseScreen?.()
   }
 }

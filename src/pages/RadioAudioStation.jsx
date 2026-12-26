@@ -5,12 +5,17 @@ import { AUDIO_MODEM_DEFAULTS, voxAudio, FskAudioReceiver } from '../utils/radio
 import { STATION_STATUS } from '../utils/radioAudioStation'
 import RadioNetworkMap from '../components/RadioNetworkMap'
 import { FRAME_TYPES as T, textBytes, bytesText, wavBytes } from '../utils/emergencyRadioAudio'
+import { microphoneError } from '../utils/micCapture'
 import '../styles/radio-audio-station.css'
 
 const defaults = { ...AUDIO_MODEM_DEFAULTS, id: 1, network: 17, name: 'Estación 1', deviceId: '', autoAck: true, shareTopology: true }
 const initial = () => { try { return { ...defaults, ...JSON.parse(localStorage.getItem('radio_audio_station_settings_v1') || '{}') } } catch { return defaults } }
 const empty = { messages: [], inbox: [], peers: [], logs: [], stats: { tx: 0, rx: 0, retries: 0, acks: 0 }, conflict: false }
-const clock = time => new Date(Date.now() - performance.now() + time * 1000).toLocaleTimeString('es-ES')
+const stamps = new Map()
+const clock = time => {
+  if (!stamps.has(time)) stamps.set(time, new Date(Date.now() - performance.now() + time * 1000).toLocaleTimeString('es-ES'))
+  return stamps.get(time)
+}
 const typeLabel = type => type === T.ACK ? 'acuse' : type === T.HELLO ? 'anuncio' : type === T.TOPOLOGY ? 'mapa de red' : 'mensaje'
 const toneLevel = db => Number.isFinite(db) && db > -99 ? `${db.toFixed(0)} dBFS` : 'sin nivel medible'
 function download(name, data, type) {
@@ -30,6 +35,8 @@ export default function RadioAudioStation() {
   const [recording, setRecording] = useState(false); const [recorded, setRecorded] = useState(null)
   const controller = useRef(null); const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; void controller.current?.stop() } }, [])
+  useEffect(() => { if (destination === config.id) setDestination(config.id === 1 ? 2 : 1) }, [config.id, destination])
+  const number = v => v === '' ? '' : Number(v)
   function change(key, value) {
     setConfig(c => { const next = { ...c, [key]: value }; try { localStorage.setItem('radio_audio_station_settings_v1', JSON.stringify(next)) } catch { /* preferences optional */ } return next })
     if (key === 'autoAck') controller.current?.setAutoAck(value)
@@ -45,6 +52,7 @@ export default function RadioAudioStation() {
         onLevel: v => { if (mounted.current && controller.current === session) setLevel(v) },
         onTransmit: (v, type) => { if (mounted.current && controller.current === session) { setTransmitting(v); if (type) setTxType(type) } },
         onStarted: v => { if (mounted.current && controller.current === session) setCapture(v) },
+        onDeviceMissing: () => { if (mounted.current && controller.current === session) { change('deviceId', ''); setNotice('El micrófono guardado ya no está disponible: se usa la entrada predeterminada.') } },
         onRecording: v => { if (mounted.current && controller.current === session) { setRecorded(v); setRecording(false) } },
         onRecordingError: reason => { if (mounted.current && controller.current === session) { setRecording(false); setError(reason) } },
         onStopped: reason => { if (mounted.current && controller.current === session) { setActive(false); setStarting(false); setRecording(false); setNotice(reason) } }
@@ -55,7 +63,7 @@ export default function RadioAudioStation() {
       try { setDevices((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput')) } catch { /* default mic remains usable */ }
     } catch (e) {
       if (mounted.current && (!session || controller.current === session)) {
-        setError(e.name === 'NotAllowedError' ? 'Permite el micrófono en el navegador y vuelve a activar la estación.' : e.name === 'NotFoundError' ? 'No se encuentra un micrófono. Conecta uno o elige otra entrada.' : e.message)
+        setError(microphoneError(e))
         setActive(false)
       }
     } finally { if (mounted.current && (!session || controller.current === session)) setStarting(false) }
@@ -101,9 +109,9 @@ export default function RadioAudioStation() {
     {snapshot.conflict && <p className="ra-alert ra-error" role="alert">Otra estación usa tu ID. Detén la estación, elige otro identificador y vuelve a activar.</p>}
 
     <section className="ra-panel"><h2>1. Prepara la estación</h2>
-      <div className="ra-settings"><label>Mi identificador<input type="number" min="1" max="254" value={config.id} disabled={locked} onChange={e => change('id', Number(e.target.value))} /></label>
+      <div className="ra-settings"><label>Mi identificador<input type="number" min="1" max="254" value={config.id} disabled={locked} onChange={e => change('id', number(e.target.value))} /></label>
         <label>Nombre<input value={config.name} disabled={locked} onChange={e => change('name', e.target.value)} maxLength="32" /></label>
-        <label>Grupo de tramas<input type="number" min="1" max="254" value={config.network} disabled={locked} onChange={e => change('network', Number(e.target.value))} /></label>
+        <label>Grupo de tramas<input type="number" min="1" max="254" value={config.network} disabled={locked} onChange={e => change('network', number(e.target.value))} /></label>
         <label>Velocidad<select value={config.baud} disabled={locked} onChange={e => change('baud', Number(e.target.value))}><option value="300">300 símbolos/s · máxima robustez al ruido</option><option value="600">600 símbolos/s · mitad de duración</option></select></label></div>
       <p className="ra-hint">Usa IDs distintos (por ejemplo, 1 y 2), el mismo grupo y la misma tasa en ambos equipos. El grupo es un filtro de tramas; no selecciona la frecuencia del walkie.</p>
       <div className="ra-audio-config"><label>Micrófono<select disabled={locked} value={config.deviceId} onChange={e => change('deviceId', e.target.value)}><option value="">Entrada predeterminada</option>
@@ -152,8 +160,8 @@ export default function RadioAudioStation() {
 
     <div className="ra-columns"><section className="ra-panel"><h2>2. Envía un mensaje</h2>
       <form onSubmit={send}><div className="ra-message-options"><label>Destino<select value={destination} onChange={e => setDestination(Number(e.target.value))}>
-        <option value="255">Alcance directo · sin acuse</option>{[...new Set([2, ...snapshot.peers.map(p => p.id), Number(destination)])].filter(id => id >= 1 && id < 255 && id !== config.id).sort((a, b) => a - b).map(id => <option key={id} value={id}>{snapshot.peers.find(p => p.id === id)?.name || `Estación ${id}`} · ID {id}</option>)}</select></label>
-        <label>ID de destino<input type="number" min="1" max="255" value={destination} onChange={e => setDestination(Number(e.target.value))} /></label>
+        <option value="255">Alcance directo · sin acuse</option>{[...new Set([1, 2, ...snapshot.peers.map(p => p.id), Number(destination)])].filter(id => id >= 1 && id < 255 && id !== config.id).sort((a, b) => a - b).map(id => <option key={id} value={id}>{snapshot.peers.find(p => p.id === id)?.name || `Estación ${id}`} · ID {id}</option>)}</select></label>
+        <label>ID de destino<input type="number" min="1" max="255" value={destination} onChange={e => setDestination(number(e.target.value))} /></label>
         <label>Prioridad<select value={priority} onChange={e => setPriority(Number(e.target.value))}><option value="0">Emergencia</option><option value="1">Urgente</option><option value="2">Normal</option></select></label></div>
         <label>Mensaje breve<textarea rows="3" value={text} onChange={e => setText(e.target.value)} placeholder="Escribe hasta 96 bytes UTF-8" /></label>
         <div className="ra-actions"><span className={bytes > 96 ? 'ra-invalid' : 'ra-hint'}>{bytes} / 96 bytes UTF-8</span><button className="ra-primary" disabled={!canSend || !bytes || bytes > 96}>Enviar por audio</button></div>

@@ -440,7 +440,7 @@ export default function SstvStation() {
   const txDuration = modeDurationSeconds(mode) + (settings.wakePreamble ? 0.37 : 0)
 
   return <div className="sstv-page">
-    <header><p className="sstv-eyebrow">Radioafición · SSTV · Robot · Martin · Scottie · PD120</p><h1>Estación SSTV</h1>
+    <header><p className="sstv-eyebrow">Radioafición · SSTV · Robot · Martin · Scottie · PD</p><h1>Estación SSTV</h1>
       <p>Recibe y envía imágenes por televisión de barrido lento (SSTV) con el audio del dispositivo: el micrófono o un cable desde el receptor para recibir,
         el altavoz o un cable hacia el transmisor para enviar. Todo el procesado ocurre en tu navegador: ni el audio ni las imágenes salen de tu equipo.</p></header>
     {error && <p className="sstv-alert sstv-error" role="alert">{error}</p>}

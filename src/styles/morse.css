@@ -925,3 +925,6 @@
 
 .mr-progress-details > summary { cursor: pointer; font-weight: 600; color: var(--accent-blue); }
 .mr-progress-details[open] > summary { margin-bottom: 18px; }
+
+/* iOS zooms the page when a focused field is under 16px. */
+@media (pointer: coarse) { [class^="mr-"] input:not([type=range]):not([type=checkbox]), [class^="mr-"] select, [class^="mr-"] textarea { font-size: 16px; } }

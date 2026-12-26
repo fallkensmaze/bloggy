@@ -72,7 +72,8 @@ export default function AprsSender() {
   async function guardar() {
     setError(''); setAviso('')
     const problemas = problemasConfig(borrador)
-    const contador = Number(borrador.contador)
+    const editado = borrador.contador !== String(cfg.contador)
+    const contador = String(borrador.contador).trim() === '' ? NaN : Number(borrador.contador)
     if (!Number.isInteger(contador) || contador < 0 || contador >= CONTADOR_MAX) problemas.push(`El contador debe ser un entero entre 0 y ${CONTADOR_MAX - 1}.`)
     if (secreto.trim() && errorSecreto(secreto)) problemas.push(errorSecreto(secreto))
     if (problemas.length) { setError(problemas.join(' ')); return }
@@ -82,7 +83,7 @@ export default function AprsSender() {
         indicativo: borrador.indicativo.trim().toUpperCase(),
         destinatario: borrador.destinatario.trim().toUpperCase(),
         ruta: parseRuta(borrador.ruta).join(','),
-        contador,
+        contador: editado ? contador : undefined,
         secreto: secreto.trim(),
       })
       setSecreto('')
@@ -93,20 +94,30 @@ export default function AprsSender() {
   }
 
   // ── Audio ──────────────────────────────────────────────────────────────────
-  async function reproducir(trama) {
+  function abrirAudio() {
     detener()
     const Contexto = window.AudioContext || window.webkitAudioContext
     if (!Contexto) throw new Error('Este navegador no tiene Web Audio.')
     const context = new Contexto()
+    const listo = context.resume()
+    listo.catch(() => {})
+    return { context, listo }
+  }
+
+  async function reproducir(trama, { context, listo }) {
     const audio = afskModulate([trama], { sampleRate: context.sampleRate, amplitude: nivel / 100, preambleFlags: preambulo })
-    const buffer = context.createBuffer(1, audio.length, context.sampleRate)
+    // Trailing silence: closing on `onended` could clip the end of the packet.
+    const buffer = context.createBuffer(1, audio.length + Math.round(context.sampleRate * 0.3), context.sampleRate)
     buffer.copyToChannel(audio, 0)
     const fuente = context.createBufferSource()
     fuente.buffer = buffer; fuente.connect(context.destination)
     const registro = { context, timers: [] }
     reproduccion.current = registro
     fuente.onended = () => { if (reproduccion.current === registro) detener() }
-    await context.resume()
+    let plazo
+    await Promise.race([listo, new Promise((_, no) => { plazo = setTimeout(() => no(new Error('El navegador no deja sonar el audio. Pulsa «Repetir el último».')), 3000) })])
+    clearTimeout(plazo)
+    if (reproduccion.current !== registro) return
     fuente.start(context.currentTime + retardo)
     setDuracion(audio.length / context.sampleRate)
     if (retardo > 0) {
@@ -121,8 +132,11 @@ export default function AprsSender() {
     const problema = errorTexto(cuerpo)
     if (problema) { setError(problema); return }
     if (!/^[A-Z]$/.test(letra)) { setError('El destinatario es una sola letra A–Z.'); return }
+    if (restantes < 0) { setError(`Sobran ${-restantes} caracteres.`); return }
     setTrabajando(true)
+    let audio
     try {
+      audio = abrirAudio()
       const r = await reservarContador()
       const problemas = problemasConfig(r)
       if (problemas.length) throw new Error(`Configuración incompleta: ${problemas.join(' ')}`)
@@ -133,14 +147,15 @@ export default function AprsSender() {
       const trama = tramaMensaje({ origen: r.indicativo, destinatario: r.destinatario, ruta: parseRuta(r.ruta), linea: m.linea })
       setCfg(c => ({ ...c, contador: r.contador })); setBorrador(b => ({ ...b, contador: String(r.contador) }))
       setUltimo({ linea: m.linea, contador: r.contador, trama, indicativo: r.indicativo, destinatario: r.destinatario })
-      await reproducir(trama)
-    } catch (e) { detener(); setError(mensajeError(e)) } finally { if (montada.current) setTrabajando(false) }
+      if (!montada.current) return
+      await reproducir(trama, audio)
+    } catch (e) { void audio?.context.close().catch(() => {}); detener(); setError(mensajeError(e)) } finally { if (montada.current) setTrabajando(false) }
   }
 
   async function repetir() {
     if (!ultimo) return
     setError(''); setAviso('')
-    try { await reproducir(ultimo.trama) } catch (e) { detener(); setError(mensajeError(e)) }
+    try { await reproducir(ultimo.trama, abrirAudio()) } catch (e) { detener(); setError(mensajeError(e)) }
   }
 
   // Caracteres que quedan para el texto con el contador que se reservará.
@@ -162,12 +177,13 @@ export default function AprsSender() {
 
   if (!isAdmin) {
     return <div className="aprs-page">{cabecera}
+      {error && <p className="aprs-alert aprs-error" role="alert">{error}</p>}
       <section className="aprs-panel aprs-gate">
         <i className="bi bi-lock aprs-gate-icon" />
         {!user ? <>
           <h2>Contenido privado</h2>
           <p>El secreto y el contador se guardan en Firestore y solo los lee la cuenta del sitio. Entra con Google aquí o desde el avatar de la barra lateral.</p>
-          <div className="aprs-actions"><button type="button" className="aprs-primary" onClick={() => loginWithGoogle().catch(() => {})}><i className="bi bi-google" /> Entrar con Google</button></div>
+          <div className="aprs-actions"><button type="button" className="aprs-primary" onClick={() => { setError(''); loginWithGoogle().catch(e => { if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e?.code)) setError(`No se ha podido entrar: ${mensajeError(e)}`) }) }}><i className="bi bi-google" /> Entrar con Google</button></div>
         </> : <>
           <h2>Esta cuenta no tiene acceso</h2>
           <p>{user.email || 'La cuenta abierta'} no es la cuenta de administración del sitio.</p>
@@ -179,6 +195,7 @@ export default function AprsSender() {
 
   const configurada = cfg.secretoLargo > 0 && cfg.indicativo
   const sonando = estado !== 'reposo'
+  const puedeFirmar = !trabajando && !sonando && configurada && restantes >= 0 && texto.trim()
 
   return <div className="aprs-page">
     {cabecera}
@@ -194,8 +211,8 @@ export default function AprsSender() {
           <small>La letra del directorio de la pasarela.</small></label>
         <label>Texto
           <input value={texto} onChange={e => setTexto(e.target.value)} placeholder="llego tarde" autoComplete="off" spellCheck={false}
-            onKeyDown={e => { if (e.key === 'Enter' && configurada && !trabajando) firmarYReproducir() }} />
-          <small className={restantes < 0 ? 'aprs-sender-over' : ''}>{restantes >= 0 ? `Quedan ${restantes} caracteres` : `Sobran ${-restantes} caracteres`} (máximo {MAX_TEXTO_APRS} con la letra, el contador y la firma). Solo ASCII, sin {'{ } | ~'}.</small></label>
+            onKeyDown={e => { if (e.key === 'Enter' && !e.repeat && puedeFirmar) firmarYReproducir() }} />
+          <small className={restantes < 0 ? 'aprs-sender-over' : ''}>{restantes >= 0 ? `Quedan ${restantes} caracteres` : `Sobran ${-restantes} caracteres`} (máximo {MAX_TEXTO_APRS} con la letra, el contador y la firma). Solo ASCII, sin {'{ | ~'}.</small></label>
       </div>
       <div className="aprs-settings aprs-sender-audio">
         <label>Nivel de audio · {nivel} %
@@ -209,7 +226,7 @@ export default function AprsSender() {
           <small>Pausa entre pulsar el botón y que suene, para dar tiempo a mantener el PTT.</small></label>
       </div>
       <div className="aprs-actions">
-        <button type="button" className="aprs-primary" disabled={trabajando || sonando || !configurada || restantes < 0 || !texto.trim()} onClick={firmarYReproducir}>
+        <button type="button" className="aprs-primary" disabled={!puedeFirmar} onClick={firmarYReproducir}>
           <i className="bi bi-broadcast" /> {trabajando ? 'Firmando…' : 'Firmar y reproducir'}</button>
         <button type="button" disabled={!ultimo || trabajando || sonando} onClick={repetir}><i className="bi bi-arrow-repeat" /> Repetir el último</button>
         {sonando && <button type="button" className="aprs-stop" onClick={detener}><i className="bi bi-stop-circle" /> Detener</button>}

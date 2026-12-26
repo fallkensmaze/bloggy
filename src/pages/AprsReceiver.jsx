@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserAprsReceiver, decodeAudioFile } from '../utils/aprsBrowser'
 import { AfskDemodulator, afskModulate } from '../utils/aprsModem'
+import { microphoneError } from '../utils/micCapture'
 import { decodeFrame, encodeUiFrame, formatCall, tnc2 } from '../utils/ax25'
 import { parseAprs, symbolName, formatCoordinate, maidenhead, distanceKm } from '../utils/aprsParser'
 import '../styles/aprs.css'
@@ -19,6 +20,10 @@ function parseHome(text) {
   if (!m) return null
   const lat = Number(m[1]), lon = Number(m[2])
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null
+}
+function voiceProcessing(settings = {}) {
+  const on = [['echoCancellation', 'cancelación de eco'], ['noiseSuppression', 'supresión de ruido'], ['autoGainControl', 'ganancia automática']].filter(([k]) => settings[k] === true).map(([, name]) => name)
+  return on.length ? `el navegador mantiene activa: ${on.join(', ')} (puede impedir la decodificación)` : 'sin procesado de voz'
 }
 const clock = ms => new Date(ms).toLocaleTimeString('es-ES')
 const fixed = (v, d = 0) => Number.isFinite(v) ? v.toFixed(d) : null
@@ -68,6 +73,8 @@ function details(aprs, home) {
     add('Lluvia 1 h', Number.isFinite(w.rain1h) ? `${fixed(w.rain1h, 1)} mm` : null)
     add('Lluvia 24 h', Number.isFinite(w.rain24h) ? `${fixed(w.rain24h, 1)} mm` : null)
     add('Lluvia hoy', Number.isFinite(w.rainSinceMidnight) ? `${fixed(w.rainSinceMidnight, 1)} mm` : null)
+    add('Nieve 24 h', Number.isFinite(w.snow) ? `${fixed(w.snow, 1)} cm` : null)
+    add('Radiación solar', Number.isFinite(w.luminosity) ? `${fixed(w.luminosity)} W/m²` : null)
   }
   if (aprs.telemetry) {
     const t = aprs.telemetry
@@ -75,6 +82,13 @@ function details(aprs, home) {
   }
   add('Marca de tiempo', stamp(aprs.timestamp))
   add('Comentario', aprs.comment)
+  if (Number.isFinite(aprs.range)) add('Alcance declarado', `${fixed(aprs.range)} km`)
+  if (aprs.df) add('Radiogoniometría', `marcación ${aprs.df.bearing}° · NRQ ${aprs.df.nrq}`)
+  if (aprs.capabilities) add('Capacidades', Object.entries(aprs.capabilities).map(([k, v]) => v === true ? k : `${k}=${v}`).join(', '))
+  if (aprs.thirdParty) {
+    add('Reenviado de', `${aprs.thirdParty.source} → ${aprs.thirdParty.destination}`)
+    rows.push(...details(aprs.thirdParty.packet, home))
+  }
   if (aprs.error) add('Aviso', aprs.error)
   return rows
 }
@@ -87,8 +101,8 @@ export default function AprsReceiver() {
   const [devices, setDevices] = useState([]); const [capture, setCapture] = useState(null)
   const [error, setError] = useState(''); const [notice, setNotice] = useState('')
   const [fileProgress, setFileProgress] = useState(null); const [filter, setFilter] = useState('')
-  const controller = useRef(null); const mounted = useRef(true); const nextId = useRef(1)
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; void controller.current?.stop() } }, [])
+  const controller = useRef(null); const mounted = useRef(true); const nextId = useRef(1); const player = useRef(null)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; void controller.current?.stop(); void player.current?.close().catch(() => {}) } }, [])
 
   const home = parseHome(settings.home)
   function change(key, value) {
@@ -118,7 +132,8 @@ export default function AprsReceiver() {
         onLevel: v => { if (mounted.current && controller.current === session) setLevel(v) },
         onFrame: f => { if (mounted.current && controller.current === session) addFrames([f], 'micrófono') },
         onStarted: v => { if (mounted.current && controller.current === session) setCapture(v) },
-        onStopped: reason => { if (mounted.current && controller.current === session) { setActive(false); setStarting(false); setNotice(reason) } }
+        onDeviceMissing: () => { if (mounted.current && controller.current === session) { change('deviceId', ''); setNotice('El micrófono guardado ya no está disponible: se usa la entrada predeterminada.') } },
+        onStopped: reason => { if (mounted.current && controller.current === session) { setActive(false); setStarting(false); setNotice(reason); setLevel({ db: -100, receiving: false, clipping: false }) } }
       })
       controller.current = session; await session.start()
       if (!mounted.current || session.closed || controller.current !== session) return
@@ -126,7 +141,7 @@ export default function AprsReceiver() {
       try { setDevices((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput')) } catch { /* default mic remains usable */ }
     } catch (e) {
       if (mounted.current && (!session || controller.current === session)) {
-        setError(e.name === 'NotAllowedError' ? 'Permite el micrófono en el navegador y vuelve a pulsar Escuchar.' : e.name === 'NotFoundError' ? 'No se encuentra un micrófono. Conecta uno o elige otra entrada.' : e.message)
+        setError(microphoneError(e))
         setActive(false)
       }
     } finally { if (mounted.current && (!session || controller.current === session)) setStarting(false) }
@@ -146,12 +161,15 @@ export default function AprsReceiver() {
   async function playTest() {
     setError('')
     const Audio = window.AudioContext || window.webkitAudioContext
+    void player.current?.close().catch(() => {})
     const context = new Audio()
+    player.current = context
     try {
       const audio = afskModulate([testFrame()], { sampleRate: context.sampleRate, amplitude: 0.4 })
-      const buffer = context.createBuffer(1, audio.length, context.sampleRate); buffer.copyToChannel(audio, 0)
+      // Trailing silence so closing on `onended` cannot clip the packet.
+      const buffer = context.createBuffer(1, audio.length + Math.round(context.sampleRate * 0.3), context.sampleRate); buffer.copyToChannel(audio, 0)
       const source = context.createBufferSource(); source.buffer = buffer; source.connect(context.destination)
-      source.onended = () => void context.close()
+      source.onended = () => void context.close().catch(() => {})
       await context.resume(); source.start()
       setNotice('Reproduciendo un paquete de prueba por el altavoz. Otro dispositivo escuchando debería decodificar N0CALL-9.')
     } catch (e) { void context.close(); setError(e.message) }
@@ -166,19 +184,26 @@ export default function AprsReceiver() {
       if (!mounted.current) return
       const now = Date.now()
       const count = addFrames(result.frames.map(f => ({ ...f, receivedAt: now, origin: `${file.name} · ${f.time.toFixed(1)} s` })), 'archivo')
-      setNotice(`${file.name}: ${result.duration.toFixed(1)} s a ${result.sampleRate} Hz${result.channels > 1 ? ' (canal izquierdo)' : ''} · ${count} paquete${count === 1 ? '' : 's'} decodificado${count === 1 ? '' : 's'}.`)
+      setNotice(`${file.name}: ${result.duration.toFixed(1)} s a ${result.sampleRate} Hz (frecuencia de decodificación)${result.channels > 1 ? ` (canal ${result.channel + 1})` : ''} · ${count} paquete${count === 1 ? '' : 's'} decodificado${count === 1 ? '' : 's'}.`)
     } catch (e) { if (mounted.current) setError(e.message) } finally { if (mounted.current) setFileProgress(null) }
   }
 
   const stations = new Map()
   for (const p of [...packets].reverse()) {
-    const call = formatCall(p.frame.source)
-    const s = stations.get(call) || { call, count: 0, first: p.receivedAt }
-    s.count++; s.last = p.receivedAt; s.lastType = p.aprs.type
-    const pos = p.aprs.position ? p.aprs : null
-    if (pos) { s.position = pos.position; s.symbol = pos.symbol }
-    if (p.frame.path.some(d => d.repeated)) s.digipeated = true; else s.direct = true
-    stations.set(call, s)
+    const relayed = p.aprs.thirdParty
+    const aprs = relayed ? relayed.packet : p.aprs
+    const sender = relayed ? relayed.source : formatCall(p.frame.source)
+    const hear = (call, position) => {
+      const s = stations.get(call) || { call, count: 0, first: p.receivedAt }
+      s.count++; s.last = p.receivedAt; s.lastType = aprs.type
+      if (position) { s.position = aprs.position; s.symbol = aprs.symbol }
+      if (relayed || p.frame.path.some(d => d.repeated)) s.digipeated = true; else s.direct = true
+      stations.set(call, s)
+    }
+    // An object or item places something else, not the station announcing it.
+    const thing = aprs.object?.name || aprs.item?.name
+    hear(sender, !thing && aprs.position)
+    if (thing && thing !== sender) hear(thing, aprs.position)
   }
   const stationList = [...stations.values()].sort((a, b) => b.last - a.last)
   const needle = filter.trim().toUpperCase()
@@ -215,7 +240,7 @@ export default function AprsReceiver() {
 
     <section className="aprs-console" aria-label="Estado de la recepción">
       <div><span className={`aprs-dot ${active ? level.receiving ? 'aprs-rx' : 'aprs-on' : ''}`} /><strong aria-live="polite">{state}</strong>
-        <p className="aprs-hint">{capture ? `${capture.sampleRate} Hz · ${capture.settings?.echoCancellation ? 'cancelación de eco ACTIVA (puede impedir la decodificación)' : 'sin procesado de voz'}` : 'Pulsa Escuchar para abrir el micrófono.'}</p></div>
+        <p className="aprs-hint">{capture ? `${capture.sampleRate} Hz · ${voiceProcessing(capture.settings)}` : 'Pulsa Escuchar para abrir el micrófono.'}</p></div>
       <div><div className="aprs-meter"><div style={{ width: `${bar}%` }} className={level.clipping ? 'aprs-clipping' : ''} /></div>
         <p className="aprs-hint">{level.db > -99 ? `${level.db.toFixed(0)} dBFS` : 'Sin señal'}{level.clipping ? ' · Saturación: baja el volumen.' : ''}</p></div>
       <div className="aprs-counters"><span><b>{packets.length}</b> paquetes</span><span><b>{stationList.length}</b> estaciones</span><span><b>{rejected}</b> tramas no AX.25</span>
