@@ -241,6 +241,7 @@ export default function SstvStation() {
         onImageEnd: v => { if (mine()) finishImage(v, 'micrófono') },
         onUnknownVis: ({ vis }) => { if (mine()) setNotice(`Detectada cabecera VIS con código ${vis} (0x${vis.toString(16).padStart(2, '0')}) no soportado.`) },
         onStarted: v => { if (mine()) setCapture(v) },
+        onDeviceMissing: () => { if (mine()) { change('deviceId', ''); setNotice('El micrófono guardado ya no está disponible: se usa la entrada predeterminada.') } },
         onStopped: reason => {
           if (mine()) {
             snapshotLiveAudio(session)
@@ -262,9 +263,11 @@ export default function SstvStation() {
   }
 
   async function stop() {
+    // Keep the session current until it has flushed, so the last rows are drawn.
     const session = controller.current
-    controller.current = null
     await session?.stop()
+    if (controller.current !== session) return
+    controller.current = null
     snapshotLiveAudio(session)
     if (currentRef.current) finishImage({ complete: false }, 'micrófono')
     setActive(false); setStarting(false); setLevel(IDLE_LEVEL)

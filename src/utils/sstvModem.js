@@ -534,7 +534,7 @@ export class SstvReceiver {
       const end = this.scan + this.bs
       const sigAvail = this.n - this.hHalf - this.sigIirDelay
       if (end > sigAvail || end > this.avail) {
-        if (this.state === 'idle' && this.blindSync && this.visQueue.length === 0 &&
+        if (this.state === 'idle' && this.blindSync &&
             this.avail >= this.blindNextAt && this.avail >= this.suppressBlindUntil) {
           this.blindNextAt = this.avail + Math.round(1.0 * sr)
           if (this.tryBlindSync()) continue
@@ -587,10 +587,15 @@ export class SstvReceiver {
     const r = new Float64Array(8); let cohSum = 0
     for (let k = 0; k < 8; k++) {
       const a = Math.ceil(t0 + ((k + 1.5) * 30 - 10) * MS * sr), b = Math.ceil(t0 + ((k + 1.5) * 30 + 10) * MS * sr)
-      let c0 = 0, s0 = 0, c1 = 0, s1 = 0, n = 0, pw = 0; const len = b - a
-      for (let i = a; i < b; i++, n++) {
-        const v = sig[i & mask], win = 0.5 - 0.5 * Math.cos(2 * Math.PI * n / (len - 1)), vw = v * win
-        pw += vw * vw; c0 += vw * Math.cos(w0 * i); s0 -= vw * Math.sin(w0 * i); c1 += vw * Math.cos(w1 * i); s1 -= vw * Math.sin(w1 * i)
+      let c0 = 0, s0 = 0, c1 = 0, s1 = 0, pw = 0; const len = b - a
+      if (this.visWin?.length !== len) this.visWin = Float64Array.from({ length: len }, (_, n) => 0.5 - 0.5 * Math.cos(2 * Math.PI * n / (len - 1)))
+      const win = this.visWin, r0c = Math.cos(w0), r0s = Math.sin(w0), r1c = Math.cos(w1), r1s = Math.sin(w1)
+      let o0c = Math.cos(w0 * a), o0s = Math.sin(w0 * a), o1c = Math.cos(w1 * a), o1s = Math.sin(w1 * a)
+      for (let i = a, n = 0; i < b; i++, n++) {
+        const vw = sig[i & mask] * win[n]
+        pw += vw * vw; c0 += vw * o0c; s0 -= vw * o0s; c1 += vw * o1c; s1 -= vw * o1s
+        const t0c = o0c * r0c - o0s * r0s; o0s = o0s * r0c + o0c * r0s; o0c = t0c
+        const t1c = o1c * r1c - o1s * r1s; o1s = o1s * r1c + o1c * r1s; o1c = t1c
       }
       const e0 = Math.hypot(c0, s0), e1 = Math.hypot(c1, s1)
       cohSum += Math.max(e0, e1) / Math.sqrt(Math.max(1e-18, pw * len * 0.375))
@@ -653,7 +658,7 @@ export class SstvReceiver {
         if (Math.abs(snap) > 0.8 * MS * sr && Math.abs(snap) <= 18 * MS * sr) lineStart += snap
       }
     }
-    this.startImage(mode, lineStart)
+    this.startImage(mode, lineStart, 0.5)
     return true
   }
 
@@ -843,8 +848,9 @@ export class SstvReceiver {
     let bestMode = null, bestHit = null
     for (const m of candidates) {
       const P = m.lineMs * MS * sr
-      const nLines = clamp(Math.floor(span / P) - 1, 5, 18)
-      if ((nLines + 1.2) * P > span) continue
+      let nLines = clamp(Math.floor(span / P) - 1, 5, 18)
+      while (nLines >= 5 && Math.ceil((nLines + 1.2) * P) + 2 * Math.round(m.syncMs * MS * sr) > span) nLines--
+      if (nLines < 5) continue
       const hit = this.iqCombMode(m, from, nLines, 0)
       if (!hit) continue
       scores.set(m.id, hit)
@@ -872,11 +878,12 @@ export class SstvReceiver {
     // Rewind within the available ring so we recover the 3.5 s already buffered.
     const P = bestHit.P
     while (lineStart - P >= Math.max(0, this.avail - this.ring + Math.round(0.4 * sr)) && lineStart > from + P) lineStart -= P
+    this.visQueue.length = 0
     this.startImage(bestMode, lineStart)
     return true
   }
 
-  startImage(mode, lineStart) {
+  startImage(mode, lineStart, parityPrior = 0) {
     this.mode = mode; this.state = 'image'; this.lineIndex = 0; this.scanLineIndex = 0
     this.expected = lineStart; this.misses = 0; this.histN = 0; this.histAt = 0; this.reAnchor = null
     let p = 0
@@ -889,7 +896,7 @@ export class SstvReceiver {
     this.ry.fill(128); this.by.fill(128)
     this.ryHist[0].fill(128); this.ryHist[1].fill(128)
     this.byHist[0].fill(128); this.byHist[1].fill(128)
-    this.chromaPairs = 0; this.sepPol = 0
+    this.chromaPairs = 0; this.sepPol = parityPrior
     this.events.push({ type: 'start', mode: mode.id, name: mode.name, width: mode.width, height: mode.height, vis: mode.vis, offsetHz: this.offset })
   }
 
@@ -946,6 +953,22 @@ export class SstvReceiver {
     return bj
   }
 
+  // Lost audio shifts every later sync by an arbitrary amount. Scan half a line
+  // to each side, preferring the position that confirms the previous candidate.
+  findEdgeWide(center, period, S, lineIdx) {
+    const step = 30 * MS * this.sampleRate, hits = []
+    for (let d = -period / 2; d < period / 2; d += step) {
+      const edge = this.findEdge(center + d, center + d + step, S)
+      if (edge !== null) hits.push(edge)
+    }
+    if (!hits.length) return null
+    const syncOff = (this.mode.syncOffsetMs || 0) * MS * this.sampleRate
+    const want = this.reAnchor
+      ? this.reAnchor.start + (lineIdx - this.reAnchor.line) * period + syncOff + S
+      : center
+    return hits.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a)
+  }
+
   decodeLine() {
     const sr = this.sampleRate, mode = this.mode
     const S = mode.syncMs * MS * sr
@@ -953,7 +976,8 @@ export class SstvReceiver {
     const nominal = baseNominal * (1 + this.manualSlantPpm * 1e-6)
     const syncOff = (mode.syncOffsetMs || 0) * MS * sr
     const e = this.expected
-    if (this.avail < e + nominal + 25 * MS * sr) return false
+    const searching = this.misses >= 4 && !this.lockSlant
+    if (this.avail < e + nominal * (searching ? 1.6 : 1) + 25 * MS * sr) return false
 
     let fit = this.fit()
     const lineIdx = this.scanLineIndex
@@ -963,9 +987,15 @@ export class SstvReceiver {
     const first = lineIdx === 0 && (mode.preSyncMs || 0) === 0 && syncOff === 0
     const edge = this.lockSlant ? null : this.findEdge(center - winMs * MS * sr, center + winMs * MS * sr, S, first)
 
+    let found = edge
+    if (searching && (found === null || (fit && Math.abs(found - center) > 1.5 * MS * sr))) {
+      const wide = this.findEdgeWide(center, nominal, S, lineIdx)
+      if (wide !== null) found = wide
+    }
+
     let start = null
-    if (edge !== null) {
-      start = edge - S - syncOff
+    if (found !== null) {
+      start = found - S - syncOff
       if (fit && Math.abs(start - (fit.a + fit.b * lineIdx)) > 1.5 * MS * sr) {
         if (this.misses >= 4) {
           if (this.reAnchor && Math.abs(start - (this.reAnchor.start + (lineIdx - this.reAnchor.line) * nominal)) <= 1.5 * MS * sr) {
@@ -1085,7 +1115,7 @@ export class SstvReceiver {
     const sepAt = L0 + (9 + R36.porch + R36.y) * ms
     const sepHz = this.tone(this.mean(sepAt + 0.5 * ms, sepAt + 4 * ms))
     const vote = clamp((sepHz - 1900) / 400, -1, 1) * (odd ? 1 : -1)
-    this.sepPol = 0.85 * this.sepPol + 0.15 * vote + 0.25
+    this.sepPol = 0.85 * this.sepPol + 0.15 * vote
     const isBy = this.sepPol >= 0 ? Boolean(odd) : !odd
     const lastSnr = this.snrDb ?? 20
     const cWin = lastSnr < 14 ? Math.max(1.0, Math.min(2.3, this.window * 1.2)) : Math.max(0.7, this.window)

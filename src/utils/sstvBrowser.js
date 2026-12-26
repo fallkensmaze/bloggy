@@ -78,16 +78,25 @@ export class BrowserSstvReceiver {
       await this.context.resume()
       // Disable every OS voice-processing filter: echo cancellation, noise
       // suppression, AGC and iOS voiceIsolation eat sustained SSTV tones.
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const open = deviceId => navigator.mediaDevices.getUserMedia({
         video: false,
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
           voiceIsolation: false,
-          ...(this.deviceId ? { deviceId: { exact: this.deviceId } } : {})
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {})
         }
       })
+      try {
+        this.stream = await open(this.deviceId)
+      } catch (error) {
+        // A remembered microphone may be unplugged, or its id rotated (iOS).
+        if (!this.deviceId || !['OverconstrainedError', 'NotFoundError'].includes(error.name)) throw error
+        this.deviceId = ''
+        this.stream = await open('')
+        this.callbacks.onDeviceMissing?.()
+      }
       if (this.closed) { this.stream.getTracks().forEach(t => t.stop()); return }
       await this.context.audioWorklet.addModule(captureUrl)
       if (this.closed) return
@@ -113,13 +122,22 @@ export class BrowserSstvReceiver {
 
       // The worklet outputs silence; connected only so the graph keeps pulling audio.
       this.input.connect(this.capture).connect(this.context.destination)
-      this.capture.port.postMessage({ type: 'blindSync', enabled: this.blindSync })
+
+      this.decoder = new Worker(new URL('../workers/sstvDecoder.worker.js', import.meta.url), { type: 'module' })
+      this.decoder.onerror = () => this.stopWithReason('El decodificador ha fallado. Vuelve a iniciar la escucha.')
+      const link = new MessageChannel()
+      this.decoder.postMessage({ type: 'init', sampleRate: this.context.sampleRate, blindSync: this.blindSync, port: link.port2 }, [link.port2])
+      this.capture.port.postMessage({ type: 'decoder', port: link.port1 }, [link.port1])
       if (this.channel !== 'auto') this.capture.port.postMessage({ type: 'channel', value: this.channel })
 
+      let stats = { bandDb: -100, freqHz: 0, state: 'idle', line: 0, mode: null, snrDb: null }
       this.capture.port.onmessage = ({ data }) => {
-        if (!this.active && data?.type !== 'rows' && data?.type !== 'flushed') return
         if (data.type === 'pcm') this.recorder?.push(data.samples)
-        else if (data.type === 'level') this.callbacks.onLevel?.(data)
+        else if (data.type === 'level' && this.active) this.callbacks.onLevel?.({ ...stats, ...data })
+      }
+      this.decoder.onmessage = ({ data }) => {
+        if (!this.active && data?.type !== 'rows' && data?.type !== 'flushed') return
+        if (data.type === 'stats') stats = data
         else if (data.type === 'start') this.callbacks.onImageStart?.(data)
         else if (data.type === 'rows') this.callbacks.onRows?.(data)
         else if (data.type === 'lost') this.callbacks.onLost?.(data)
@@ -149,12 +167,12 @@ export class BrowserSstvReceiver {
   }
 
   forceStart(modeId, offsetHz = 0) {
-    if (this.active && this.capture) this.capture.port.postMessage({ type: 'force', mode: modeId, offsetHz })
+    if (this.active && this.decoder) this.decoder.postMessage({ type: 'force', mode: modeId, offsetHz })
   }
 
   setBlindSync(enabled) {
     this.blindSync = Boolean(enabled)
-    if (this.capture) this.capture.port.postMessage({ type: 'blindSync', enabled: this.blindSync })
+    this.decoder?.postMessage({ type: 'blindSync', enabled: this.blindSync })
   }
 
   setChannel(channel) {
@@ -191,7 +209,8 @@ export class BrowserSstvReceiver {
     document.removeEventListener('visibilitychange', this.visHandler)
     if (this.capture && this.active) {
       await new Promise(resolve => {
-        const timer = setTimeout(resolve, 60)
+        // The decoder may still be catching up on a slow phone.
+        const timer = setTimeout(resolve, 1500)
         this._onFlushed = () => { clearTimeout(timer); resolve() }
         try { this.capture.port.postMessage({ type: 'flush' }) } catch { clearTimeout(timer); resolve() }
       })
@@ -199,6 +218,7 @@ export class BrowserSstvReceiver {
     this.active = false
     this._onFlushed = null
     if (this.capture) { this.capture.port.onmessage = null; this.capture.port.close(); this.capture.disconnect() }
+    if (this.decoder) { this.decoder.onmessage = null; this.decoder.terminate() }
     this.analyser?.disconnect()
     this.input?.disconnect()
     this.stream?.getTracks().forEach(t => { t.onended = null; t.stop() })

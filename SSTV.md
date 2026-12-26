@@ -49,7 +49,7 @@ VOX antes del líder VIS, codificando directamente a la frecuencia nativa de un
 
 ## Receptor (`SstvReceiver`)
 
-Un solo módulo puro (`src/utils/sstvModem.js`) compartido por el AudioWorklet,
+Un solo módulo puro (`src/utils/sstvModem.js`) compartido por el Web Worker de recepción en vivo,
 la decodificación de archivos, el rescate post-recepción y las pruebas de Node.
 
 1. **Doble rama DSP (nitidez limpia + inmunidad acústica).**
@@ -160,3 +160,11 @@ de prueba a 48 kHz, semilla 11:
 
 - Añadir `npm run test:sstv` a `.github/workflows/deploy.yml` (lo hace el
   propietario: los agentes no tocan `.github/`).
+
+## Recepción en vivo y audio perdido
+
+El AudioWorklet solo copia muestras; la decodificación va en un Web Worker
+(`sstvDecoder.worker.js` → `sstvDecodeSession.js`), al que el audio llega por un
+`MessagePort`. Si aun así se pierde audio, tras cuatro líneas sin sincronía el
+receptor la busca en todo el periodo de línea y se vuelve a enganchar. Las líneas
+del corte salen mal; las siguientes, no.

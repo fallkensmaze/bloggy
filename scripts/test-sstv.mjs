@@ -11,6 +11,7 @@
 
 import assert from 'node:assert/strict'
 import { AudioRingRecorder, HEADER_SECONDS, SSTV_MODES, SstvReceiver, encodeSstv, encodeWav, estimateSstvSlant, modeDurationSeconds, pixelWindow, redecodeSstvAudio, sstvLowpass, sstvSegments, synthesizeSegments, rgbToYuv, yuvToRgb } from '../src/utils/sstvModem.js'
+import { createDecodeSession } from '../src/utils/sstvDecodeSession.js'
 
 let passed = 0
 const test = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`) }
@@ -695,6 +696,48 @@ test('slant estimate refuses noise, a steady tone and a short clip', () => {
   const tone = new Float32Array(sr * 20); for (let i = 0; i < tone.length; i++) tone[i] = 0.5 * Math.sin(2 * Math.PI * 1200 * i / sr)
   assert.equal(estimateSstvSlant(tone, sr), null)
   assert.equal(estimateSstvSlant(new Float32Array(sr), sr), null)
+})
+
+test('long audio dropouts (40–200 ms) are found again within a few lines', () => {
+  const sr = 48000, audio = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })
+  const at = Math.round((0.2 + HEADER_SECONDS + 80 * 0.15 + 0.05) * sr)
+  for (const ms of [40, 100, 200]) {
+    const drop = Math.round(ms / 1000 * sr)
+    const glitched = concat(audio.subarray(0, at), audio.subarray(at + drop), new Float32Array(sr * 0.5))
+    const res = receive(glitched, sr, { chunk: 2048 })
+    const tail = errors(res.images[0], cards.robot36.data, 320, [120, 230])
+    assert.ok(tail.luma < 8, `tail luma after ${ms} ms dropout: ${tail.luma.toFixed(2)}`)
+  }
+})
+test('Robot 36 joined on either line parity keeps red red and yellow yellow', () => {
+  const sr = 48000
+  for (const [r, g, b] of [[220, 30, 30], [230, 220, 30]]) {
+    const audio = encodeSstv(solid(320, 240, [r, g, b]), 'robot36', { sampleRate: sr })
+    for (const line of [40, 41]) {
+      const rx = new SstvReceiver(sr, { blindSync: false }), from = Math.round((0.2 + HEADER_SECONDS + line * 0.15) * sr)
+      rx.push(audio.subarray(from, from + 4096))
+      rx.forceStart('robot36', { atSample: 0 })
+      const img = rx.image
+      rx.push(audio.subarray(from + 4096, from + 12 * sr))
+      const i = (30 * 320 + 160) * 4
+      assert.ok(Math.abs(img[i] - r) < 40 && Math.abs(img[i + 2] - b) < 40, `line ${line}: got ${img[i]},${img[i + 1]},${img[i + 2]} for ${r},${g},${b}`)
+    }
+  }
+})
+test('Scottie S1 without a VIS header is picked up by blind sync', () => {
+  const sr = 48000, m = SSTV_MODES.scottie1, audio = encodeSstv(testCard(m.width, m.height), 'scottie1', { sampleRate: sr })
+  const rx = new SstvReceiver(sr, { blindSync: true }), part = audio.subarray(8 * sr, 16 * sr), started = []
+  for (let i = 0; i < part.length; i += 4096) for (const e of rx.push(part.subarray(i, i + 4096))) if (e.type === 'start') started.push(e.mode)
+  assert.deepEqual(started, ['scottie1'])
+})
+test('the live decode session batches rows and answers flush', () => {
+  const sr = 48000, got = []
+  const session = createDecodeSession(sr, message => got.push(message))
+  const audio = encodeSstv(cards.robot36, 'robot36', { sampleRate: sr })
+  for (let i = 0; i < audio.length; i += 2048) session.handle({ type: 'pcm', samples: audio.subarray(i, i + 2048) })
+  session.handle({ type: 'flush' })
+  const rows = got.filter(e => e.type === 'rows'), end = got.find(e => e.type === 'end')
+  assert.ok(end?.complete && rows.at(-1).y1 === 240 && got.at(-1).type === 'flushed', got.map(e => e.type).join(','))
 })
 
 console.log(`\n${passed} SSTV assertions passed`)
