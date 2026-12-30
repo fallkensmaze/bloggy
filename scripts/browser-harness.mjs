@@ -6,7 +6,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 
 // Poll the test result with real time. Chrome's virtual-time dump-dom can run
 // timers to exhaustion while FileReader, workers or Vite imports still await IO.
-export async function runBrowserHarness({ chrome = 'google-chrome', url, resultId, width = 1200, height = 1000, timeout = 90000 }) {
+export async function runBrowserHarness({ chrome = 'google-chrome', url, resultId, width = 1200, height = 1000, timeout = 90000, args = [] }) {
   const profile = await mkdtemp(join(tmpdir(), 'browser-harness-'))
   let child, socket, stderr = '', nextId = 0
   const pending = new Map()
@@ -14,7 +14,7 @@ export async function runBrowserHarness({ chrome = 'google-chrome', url, resultI
   try {
     child = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
       '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`, `--window-size=${width},${height}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+      `--user-data-dir=${profile}`, `--window-size=${width},${height}`, ...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
     let launchError
     child.on('error', error => { launchError = error })
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-16000) })

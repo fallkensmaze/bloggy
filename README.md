@@ -69,6 +69,7 @@ El [taller de blindajes](SHIELDING_WORKSHOP.md) prioriza la edición de la sala.
 | `/host/:quizId` y `/join` | Sesiones multijugador en tiempo real. |
 | `/ptb` y `/ptb/:pasteId` | Secure Paste cifrado en el navegador. |
 | `/sstv` | Estación SSTV (Robot 36/72, Martin M1/M2, Scottie S1/S2 y PD 120): recibe por micrófono o grabación con cascada espectral, enganche sin VIS y rescate post-recepción (inclinación/fase), y envía por el altavoz o como WAV, todo en el navegador. Pruebas: `npm run test:sstv`. |
+| `/decodificador-morse` | Decodificador Morse (CW) por micrófono o grabación: tono y velocidad automáticos (5-50 WPM), cascada con sintonía, osciloscopio, borrado de impulsos, grabación y señal de prueba, todo en el navegador. Pruebas: `npm run test:cw`. |
 
 ## Estructura
 
@@ -120,6 +121,7 @@ de Firestore por separado y revisar las limitaciones del hosting estático.
 - [TG43_IMPROVEMENTS.md](TG43_IMPROVEMENTS.md) - mejoras del calculador TG-43.
 - [FILM_DOSIMETRY.md](FILM_DOSIMETRY.md) - protocolo de calibración, análisis multicanal y exportación RT Dose.
 - [SSTV.md](SSTV.md) - modos, demodulación, sincronía y pruebas de la estación SSTV.
+- [CW_DECODER.md](CW_DECODER.md) - método, pruebas y límites del decodificador Morse.
 
 ## Licencia
 

@@ -45,6 +45,7 @@ import MccAnalyzer from './pages/MccAnalyzer'
 const ShieldingPage = lazy(() => import('./pages/ShieldingPage'))
 const VimQuest = lazy(() => import('./pages/VimQuest'))
 const MorseRunner = lazy(() => import('./pages/MorseRunner'))
+const CwDecoder = lazy(() => import('./pages/CwDecoder'))
 const LineasTransmision = lazy(() => import('./pages/LineasTransmision'))
 const CursoBaterias = lazy(() => import('./pages/CursoBaterias'))
 const UniformidadDomo = lazy(() => import('./pages/UniformidadDomo'))
@@ -79,6 +80,7 @@ function App() {
         <Route path="plan-bandas" element={<BandPlan />} />
         <Route path="morse" element={<MorseTrainer />} />
         <Route path="morse-runner" element={<Suspense fallback={<p role="status">Cargando Morse Runner…</p>}><MorseRunner /></Suspense>} />
+        <Route path="decodificador-morse" element={<Suspense fallback={<p role="status">Cargando el decodificador…</p>}><CwDecoder /></Suspense>} />
         <Route path="radioaficionado" element={<RadioExam />} />
         <Route path="fdtd-simulator" element={<FdtdSimulator />} />
         <Route path="red-emergencia" element={<EmergencyRadioLab />} />

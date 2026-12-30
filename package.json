@@ -19,6 +19,8 @@
     "test:radio-audio": "node scripts/test-radio-audio.mjs && node scripts/test-radio-audio-diagnostics.mjs && node scripts/test-radio-audio-lifecycle.mjs && node scripts/test-radio-audio-topology.mjs",
     "test:aprs": "node scripts/test-aprs.mjs && node scripts/test-aprs-parser.mjs && node scripts/test-aprs-sender.mjs",
     "test:sstv": "node scripts/test-sstv.mjs",
+    "test:cw": "node scripts/test-cw-decoder.mjs && node scripts/test-cw-page.mjs",
+    "test:cw:browser": "node scripts/test-cw-browser.mjs",
     "test:bandplan": "node scripts/test-bandplan.mjs",
     "test:lines": "node scripts/test-transmission-lines.mjs",
     "test:paste": "node scripts/test-paste.mjs",
