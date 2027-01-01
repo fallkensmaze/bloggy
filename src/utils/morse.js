@@ -348,16 +348,20 @@ export function createSidetone({ freq = 650, volume = 0.18 } = {}) {
 }
 
 // ── Manipulador recto ───────────────────────────────────────────────────────
-// Umbrales clásicos sobre la duración del punto: un elemento es raya a partir
-// de 2 puntos; un silencio separa caracteres a partir de 2 y palabras a partir
-// de 5. Ambas funciones trabajan en milisegundos.
+// Umbrales sobre la duración del punto: un elemento es raya a partir de 2
+// puntos; un silencio separa caracteres a partir de 2,5 y palabras a partir de
+// 6. El cierre automático del manipulador usa estas mismas constantes: mientras
+// el símbolo siga visible, la siguiente pulsación se suma a la misma letra.
+// Ambas funciones trabajan en milisegundos.
+export const CHAR_GAP_UNITS = 2.5
+export const WORD_GAP_UNITS = 6
 
 export function classifyPress(ms, unitMs) {
   return ms >= unitMs * 2 ? '-' : '.'
 }
 
 export function classifyGap(ms, unitMs) {
-  if (ms < unitMs * 2) return 'symbol'
-  if (ms < unitMs * 5) return 'char'
+  if (ms < unitMs * CHAR_GAP_UNITS) return 'symbol'
+  if (ms < unitMs * WORD_GAP_UNITS) return 'char'
   return 'word'
 }

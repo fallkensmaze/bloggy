@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
+  CHAR_GAP_UNITS,
   REVERSE_TABLE,
+  WORD_GAP_UNITS,
   classifyGap,
   classifyPress,
   createSidetone,
   prettyMorse,
   symbolsFor, resumeAudio } from '../../utils/morse'
 import { buildCopyDrill, gradeCopy, wordsFor } from '../../utils/morseTrainer'
-import { readChoice, writeValue } from '../../utils/localSettings'
+import { readChoice, readNumber, writeValue } from '../../utils/localSettings'
 
 const MODES = [
   { id: 'caracter', label: 'Un carácter',  hint: 'Manipula un solo carácter del mazo' },
@@ -16,6 +18,8 @@ const MODES = [
   { id: 'libre',    label: 'Libre',        hint: 'Sin objetivo: manipula lo que quieras y mira qué sale' },
 ]
 const MODE_KEY = 'morse_key_mode'
+const KEY_WPM_KEY = 'morse_key_wpm'
+const DEFAULT_KEY_WPM = 10
 
 /**
  * Manipulador recto. La barra espaciadora (o el ratón sobre la pletina) abre y
@@ -23,14 +27,15 @@ const MODE_KEY = 'morse_key_mode'
  * cada silencio, si se cierra el carácter o la palabra. Lo manipulado se
  * decodifica en vivo y se compara con el objetivo.
  */
-function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
-  const [mode, setMode]   = useState(() => readChoice(MODE_KEY, MODES.map(m => m.id), 'caracter'))
+function KeyPanel({ pool, progressRef, freq, recordChars, canPlay }) {
+  const [mode, setMode]     = useState(() => readChoice(MODE_KEY, MODES.map(m => m.id), 'caracter'))
+  const [keyWpm, setKeyWpm] = useState(() => readNumber(KEY_WPM_KEY, { min: 5, max: 25, fallback: DEFAULT_KEY_WPM }))
   const [target, setTarget] = useState(null)
-  const [text, setText]   = useState('')
+  const [text, setText]     = useState('')
   const [buffer, setBuffer] = useState('')
-  const [down, setDown]   = useState(false)
-  const [grade, setGrade] = useState(null)
-  const [cheat, setCheat] = useState(false)
+  const [down, setDown]     = useState(false)
+  const [grade, setGrade]   = useState(null)
+  const [cheat, setCheat]   = useState(false)
 
   const toneRef   = useRef(null)
   const downRef   = useRef(false)
@@ -39,11 +44,11 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
   const bufRef    = useRef('')
   const textRef   = useRef('')
   const timerRef  = useRef(null)
-  const unitRef   = useRef(1200 / charWpm)
+  const unitRef   = useRef(1200 / keyWpm)
   const hintedRef = useRef(false)
   const countedRef = useRef(false)
 
-  useEffect(() => { unitRef.current = 1200 / charWpm }, [charWpm])
+  useEffect(() => { unitRef.current = 1200 / keyWpm }, [keyWpm])
   useEffect(() => { toneRef.current?.setFreq(freq) }, [freq])
   useEffect(() => () => { toneRef.current?.close(); clearTimeout(timerRef.current) }, [])
 
@@ -70,7 +75,7 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
     }
   }, [cancelPress])
 
-  useEffect(() => { cancelPress() }, [charWpm, cancelPress])
+  useEffect(() => { cancelPress() }, [keyWpm, cancelPress])
 
   // ── Objetivo ──
   const nextTarget = useCallback((over = {}) => {
@@ -116,8 +121,8 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
     clearTimeout(timerRef.current)
     timerRef.current = setTimeout(() => {
       commitChar()
-      timerRef.current = setTimeout(commitWord, unit * 4)
-    }, unit * 3)
+      timerRef.current = setTimeout(commitWord, unit * (WORD_GAP_UNITS - CHAR_GAP_UNITS))
+    }, unit * CHAR_GAP_UNITS)
   }, [commitChar, commitWord])
 
   const keyDown = useCallback(() => {
@@ -126,11 +131,11 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
     clearTimeout(timerRef.current)
 
     // El silencio que acaba de terminar es el que separa símbolos, caracteres
-    // o palabras: se mide contra la unidad de la velocidad elegida.
+    // o palabras: usa exactamente el mismo umbral que scheduleIdle.
     if (lastUpRef.current !== null) {
       const kind = classifyGap(now - lastUpRef.current, unitRef.current)
-      if (kind === 'char') commitChar()
-      else if (kind === 'word') { commitChar(); commitWord() }
+      if (kind === 'word') { commitChar(); commitWord() }
+      else if (kind === 'char') commitChar()
     }
 
     if (!toneRef.current) toneRef.current = createSidetone({ freq })
@@ -159,8 +164,10 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
   useEffect(() => {
     const onDown = (e) => {
       if (e.code !== 'Space' || e.repeat) return
+      // Un deslizador conserva el foco tras moverlo y no usa la barra: si se
+      // descartara como los campos de texto, el manipulador quedaría mudo.
       const tag = e.target.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if ((tag === 'INPUT' && e.target.type !== 'range') || tag === 'TEXTAREA' || tag === 'SELECT') return
       e.preventDefault()
       keyDown()
     }
@@ -207,7 +214,13 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
     writeValue(MODE_KEY, m)
   }
 
-  const unitMs = Math.round(1200 / charWpm)
+  const handleKeyWpm = (v) => {
+    setKeyWpm(v)
+    writeValue(KEY_WPM_KEY, v)
+  }
+
+  const unitMs = Math.round(1200 / keyWpm)
+  const charGapMs = Math.round(unitMs * CHAR_GAP_UNITS)
 
   return (
     <>
@@ -249,6 +262,22 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
         </div>
       )}
 
+      <div style={{ marginTop: '14px', marginBottom: '12px' }}>
+        <div className="mr-slider-head">
+          <span>Velocidad del manipulador</span>
+          <span className="mr-slider-value">{keyWpm} PPM</span>
+        </div>
+        <input
+          className="mr-slider"
+          type="range" min="5" max="25" step="1"
+          value={keyWpm}
+          onChange={e => handleKeyWpm(Number(e.target.value))}
+        />
+        <p className="mr-slider-note">
+          Independiente de la velocidad de escucha. Punto {unitMs} ms · raya {unitMs * 3} ms · cierre de letra {charGapMs} ms.
+        </p>
+      </div>
+
       <button
         type="button"
         className={`mr-key-pad${down ? ' mr-key-pad--down' : ''}`}
@@ -262,7 +291,7 @@ function KeyPanel({ pool, progressRef, charWpm, freq, recordChars, canPlay }) {
         <i className="bi bi-broadcast" style={{ fontSize: '1.8rem', display: 'block', marginBottom: '8px' }} />
         {down ? 'Transmitiendo…' : 'Mantén pulsada la barra espaciadora o esta pletina'}
         <span className="mr-slider-note" style={{ display: 'block', marginTop: '6px' }}>
-          A {charWpm} PPM el punto dura {unitMs} ms y la raya {unitMs * 3} ms
+          A {keyWpm} PPM: punto {unitMs} ms, raya {unitMs * 3} ms, pausa entre símbolos &lt; {charGapMs} ms
         </span>
       </button>
 

@@ -417,7 +417,7 @@ function MorseTrainer() {
               onAdvance={() => handleLesson(lesson + 1)}
             />
           )}
-          {tab === 'manipular'  && <KeyPanel key={`key-${resetEpoch}`} {...panelProps} charWpm={charWpm} freq={freq} />}
+          {tab === 'manipular'  && <KeyPanel key={`key-${resetEpoch}`} {...panelProps} freq={freq} />}
           {tab === 'visual'     && <VisualPanel key={`visual-${resetEpoch}`} {...panelProps} />}
           {tab === 'referencia' && <ReferencePanel {...panelProps} />}
         </div>
