@@ -813,4 +813,58 @@ test('an encoder that leaves out the first sync pulse (line 0 starts 20 ms early
   }
 })
 
+// Real PD 90 reception (19 dB): line 0 kept its sync pulse but was 22 ms short, so
+// its pulse lay 17-22 ms off the line of all the others. That single point bent the
+// line fit: errors of 3 ms up to line 20, seen as a curved green left edge.
+test('a first line cut 22 ms short does not bend the lines that follow', () => {
+  const sr = 48000, m = SSTV_MODES.pd90, full = encodeSstv(barCard(m.width, m.height), 'pd90', { sampleRate: sr })
+  const at = Math.round((0.2 + HEADER_SECONDS + 0.67) * sr), audio = concat(full.subarray(0, at), full.subarray(at + Math.round(0.022 * sr)))
+  for (const [name, x] of [['clean', audio], ['20 dB', addNoise(audio, 0.12, 6)], ['room', fairRoom(audio, 5)]]) {
+    const { images } = receive(x, sr, { chunk: 4096 })
+    const edges = []; for (let y = 2; y < 60; y += 2) edges.push(barEdge(images[0], m.width, y, y + 2))
+    const worst = Math.max(...edges.map(e => Math.abs(e - 60))), first = barEdge(images[0], m.width, 0, 2)
+    console.log(`      ${name}: line 0 at ${first.toFixed(2)} px, worst of rows 2-60 ${worst.toFixed(2)} px`)
+    assert.ok(worst < 2, `${name}: bar ${worst.toFixed(2)} px off`)
+    assert.ok(Math.abs(first - 60) < 4, `${name}: line 0 bar at ${first.toFixed(2)} px`)
+  }
+})
+
+// The same reception: a good signal whose sync pulses leave a tail in the room and
+// with hum and voices at 200-700 Hz. Both beat with the tone and drew fringes over
+// flat areas. White noise between 13 and 26 dB used to give a worse picture than
+// 12 dB, where the ridge tracker took over.
+function fairRoom(audio, seed, sr = 48000) {
+  const r = rng(seed), out = Float32Array.from(audio), n = Math.round(0.25 * sr), taps = []
+  let e = 0
+  for (let t = 40; t < n; t += 20 + Math.floor(r() * 60)) { const a = gauss(r) * 10 ** (-3 * t / (0.3 * sr)); taps.push([t, a]); e += a * a }
+  const k = Math.sqrt(10 ** -1.6 / e)
+  for (const [t, a] of taps) for (let i = t; i < audio.length; i++) out[i] += k * a * audio[i - t]
+  let l1 = 0, l2 = 0, p = 0; const low = new Float32Array(audio.length)
+  for (let i = 0; i < low.length; i++) { l1 += 0.09 * (gauss(r) - l1); l2 += 0.026 * (l1 - l2); low[i] = l1 - l2; p += low[i] ** 2 }
+  const g = 0.6 / Math.SQRT2 * 0.1 / Math.sqrt(p / low.length)
+  for (let i = 0; i < low.length; i++) out[i] += g * low[i]
+  return out
+}
+test('fair signal in a room (sync tails, hum at -20 dB): flat areas without fringes, detail kept', () => {
+  const m = SSTV_MODES.pd90, W = m.width, card = solid(W, m.height, [226, 230, 226])
+  for (let y = 40; y < 80; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) card.data[(y * W + x) * 4 + c] = 15
+  for (let y = 100; y < 140; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) card.data[(y * W + x) * 4 + c] = x % 4 < 2 ? 230 : 15
+  const { images } = receive(fairRoom(encodeSstv(card, 'pd90', { sampleRate: 48000 }), 3), 48000, { chunk: 4096 }), got = images[0]
+  const ripple = (y0, y1) => { let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = 10; x < W - 10; x++) { const i = (y * W + x) * 4; s += Math.abs(luma(got, i) - luma(card.data, i)); n++ } return s / n }
+  let hi = 0, lo = 0, n = 0
+  for (let y = 104; y < 136; y++) for (let x = 40; x < 280; x += 4) { for (let d = 0; d < 2; d++) { hi += luma(got, (y * W + x + d) * 4); lo += luma(got, (y * W + x + 2 + d) * 4) } n += 2 }
+  const depth = 100 * (hi - lo) / n / 215
+  console.log(`      white ${ripple(160, 250).toFixed(2)}, black ${ripple(44, 76).toFixed(2)}, 2 px bars ${depth.toFixed(0)} %`)
+  assert.ok(ripple(160, 250) < 4.5 && ripple(44, 76) < 5.5); assert.ok(depth > 55, `bars ${depth.toFixed(0)} %`)
+})
+test('more SNR never gives a clearly worse picture: 15, 20 and 26 dB against 12 dB', () => {
+  for (const modeId of ['pd90', 'robot36']) {
+    const m = SSTV_MODES[modeId], card = testCard(m.width, m.height), audio = encodeSstv(card, modeId, { sampleRate: 48000 })
+    const e = [12, 15, 20, 26].map((db, i) => errors(receive(addNoise(audio, Math.sqrt(0.18 * 8 / 10 ** (db / 10)), 21 + i), 48000, { chunk: 4096 }).images[0], card.data, m.width).luma)
+    console.log(`      ${modeId} at 12, 15, 20, 26 dB: luma ${e.map(v => v.toFixed(2)).join(', ')}`)
+    // 16 dB changes from the ridge tracker to the sharper cleanLine(): allow 10 % there.
+    for (let i = 1; i < e.length; i++) assert.ok(e[i] < 0.9 * e[0] && e[i] < 1.1 * e[i - 1], `${modeId}: ${e.join(', ')}`)
+  }
+})
+
 console.log(`\n${passed} SSTV assertions passed`)
