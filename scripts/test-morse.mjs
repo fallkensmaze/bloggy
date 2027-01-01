@@ -235,6 +235,13 @@ function testKeying() {
     classifyGap(unit, unit) === 'symbol' &&
     classifyGap(unit * 3, unit) === 'char' &&
     classifyGap(unit * 7, unit) === 'word')
+  // Dos puntos y pico de duda no cortan la letra, ni cinco y medio la palabra:
+  // con los umbrales de 2 y 5, «A» manipulada despacio salía como «ET».
+  check('a hesitant gap does not split the character or the word',
+    classifyGap(unit * 2.4, unit) === 'symbol' &&
+    classifyGap(unit * 2.5, unit) === 'char' &&
+    classifyGap(unit * 5.9, unit) === 'char' &&
+    classifyGap(unit * 6, unit) === 'word')
 }
 
 // ---- Koch progression -----------------------------------------------------
