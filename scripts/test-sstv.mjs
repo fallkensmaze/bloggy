@@ -760,4 +760,57 @@ test('a detuned picture joined without VIS is retuned from its sync pulses', () 
   assert.ok(errors(img, cards.martin1.data, 320, [120, 240]).luma < 8, `lower half ${JSON.stringify(errors(img, cards.martin1.data, 320, [120, 240]))}`)
 })
 
+console.log('Small speaker, room and hum (from a real PD 90 recording)')
+// What a microphone in front of a phone or a laptop gave on a real PD 90
+// reception: white (2300 Hz) weaker than black, room echo, a hum at 520 Hz as
+// strong as the tone, people talking (here noise around 1200 Hz) and some hiss. The old receiver lost the line
+// sync (up to 91 ms off), turned faded white into black streaks and mixed up
+// the colours, although the tone was plainly visible in a spectrogram.
+function smallSpeakerRoom(x, seed, sr = 48000) {
+  const r = rng(seed), y = withEcho(x, echoTaps(0.3, 7, seed, sr)), out = new Float32Array(x.length)
+  // Two one-pole low-passes at 1100 Hz: 2300 Hz comes out 5.5 dB below 1500 Hz.
+  const k = 1 - Math.exp(-2 * Math.PI * 1100 / sr); let a = 0, b = 0
+  for (let i = 0; i < x.length; i++) { a += k * (y[i] - a); b += k * (a - b); out[i] = b }
+  let p = 0; for (const v of out) p += v * v
+  const rms = Math.sqrt(p / out.length), hiss = rms * Math.sqrt(sr / 6000 / 10 ** 1.4)
+  // Voice: noise through a resonator at 1200 Hz, about 200 Hz wide, 12 dB below the tone.
+  const q = Math.exp(-Math.PI * 200 / sr), c1 = 2 * q * Math.cos(2 * Math.PI * 1200 / sr), voice = new Float32Array(x.length)
+  let v1 = 0, v2 = 0, pv = 0
+  for (let i = 0; i < voice.length; i++) { const v = gauss(r) + c1 * v1 - q * q * v2; v2 = v1; v1 = v; voice[i] = v; pv += v * v }
+  const gv = rms * 10 ** (-12 / 20) / Math.sqrt(pv / voice.length)
+  for (let i = 0; i < out.length; i++) out[i] = 0.001 / rms * (out[i] + 1.1 * rms * Math.sin(2 * Math.PI * 520 * i / sr) + gv * voice[i] + hiss * gauss(r))
+  return out
+}
+// Before: luma 20.4 / 37.1 / 32.7, and Martin M1 lines up to 68 ms off.
+for (const [modeId, maxLuma, maxBlock, maxSlip] of [['pd90', 14, 7, 1.5], ['martin1', 15, 10.5, 4], ['robot36', 20, 10.5, 1.5]]) {
+  test(`${SSTV_MODES[modeId].name}: weak treble, echo and a 520 Hz hum: luma < ${maxLuma}, blocks < ${maxBlock}, lines within ${maxSlip} ms`, () => {
+    const m = SSTV_MODES[modeId], card = testCard(m.width, m.height)
+    const sr = 48000, audio = smallSpeakerRoom(encodeSstv(card, modeId, { sampleRate: sr }), 5), rx = new SstvReceiver(sr)
+    let start = null, end = null, image = null, slip = 0
+    const line0 = (0.2 + modeDurationSeconds(m) - m.scanLines * m.lineMs * 0.001) * sr
+    const take = events => { for (const e of events) { if (e.type === 'start') { start = e; image = rx.image } if (e.type === 'end') end = e } }
+    for (let i = 0; i < audio.length; i += 4096) {
+      take(rx.push(audio.subarray(i, i + 4096)))
+      if (rx.scanLineIndex > 2) slip = Math.max(slip, Math.abs(rx.expected - line0 - rx.scanLineIndex * m.lineMs * sr / 1000) / sr * 1000)
+    }
+    take(rx.finish())
+    assert.equal(start?.mode, modeId)
+    assert.equal(end?.complete, true)
+    const e = errors(image, card.data, m.width), block = blockError(image, card.data, m.width, m.height)
+    console.log(`      ${modeId}: ${fmt(e)} · 8×8 blocks ${block.toFixed(2)} · worst line ${slip.toFixed(2)} ms off`)
+    assert.ok(slip < maxSlip, `worst line ${slip.toFixed(2)} ms off`)
+    assert.ok(e.luma < maxLuma, `luma ${e.luma.toFixed(2)}`); assert.ok(block < maxBlock, `blocks ${block.toFixed(2)}`)
+    assert.ok(end.snrDb === null || end.snrDb > -10, `SNR ${end.snrDb}: a collapsed estimate must not be shown`)
+  })
+}
+test('an encoder that leaves out the first sync pulse (line 0 starts 20 ms early) is aligned from the first lines', () => {
+  const sr = 48000, m = SSTV_MODES.pd90, full = encodeSstv(barCard(m.width, m.height), 'pd90', { sampleRate: sr })
+  const at = Math.round((0.2 + HEADER_SECONDS) * sr), audio = concat(full.subarray(0, at), full.subarray(at + Math.round(0.02 * sr)))
+  for (const [name, x] of [['clean', audio], ['noisy', addNoise(audio, 0.1, 6)], ['room', smallSpeakerRoom(audio, 5)]]) {
+    const res = receive(x, sr, { chunk: 4096 }), edge = barEdge(res.images[0], m.width, 2, 8)
+    console.log(`      ${name}: bar at ${edge.toFixed(2)} px`)
+    assert.ok(Math.abs(edge - 60) < 1.5, `${name}: bar at ${edge.toFixed(2)} px instead of 60`)
+  }
+})
+
 console.log(`\n${passed} SSTV assertions passed`)

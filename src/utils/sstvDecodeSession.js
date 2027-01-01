@@ -41,7 +41,7 @@ export function createDecodeSession(sampleRate, post, { blindSync = true } = {})
         state: rx.state,
         line: rx.lineIndex,
         mode: rx.mode?.id || null,
-        snrDb: rx.snrDb
+        snrDb: rx.shownSnrDb
       })
     }
   }

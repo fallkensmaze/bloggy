@@ -249,6 +249,11 @@ const HDR_BLOCKS = 256 // ring of 2 ms header blocks (power of two)
 const LEAD_BLOCKS = 150 // up to 300 ms of leader looked at before a start bit
 const MIN_LEAD_BLOCKS = 72 // allow truncated leaders (>=144 ms) when Bluetooth/mic opens late
 const MAX_WIDTH = 640
+const SYNC_SHARE = 0.2 // least share of the power in the 1200 Hz band for a sync reading
+const SNR_LOST = -10
+const RIDGE_BINS = 41 // 1900 +- 500 Hz in 25 Hz steps
+const RIDGE_STEP = 0.15 // log-likelihood cost of moving one bin in 1 ms
+const RIDGE_CAP = 3 // cost of any larger jump (an edge in the picture)
 const parity7 = v => { let p = 0; for (; v; v >>= 1) p ^= v & 1; return p }
 
 // Pixel window as a fraction of the pixel: the central half (sharpest) at
@@ -316,10 +321,12 @@ export class SstvReceiver {
     this.lowTaps = this.hlow.length; this.lowHalf = (this.lowTaps - 1) >> 1
     this._lowR = new Float64Array(this.lowTaps * 2); this._lowI = new Float64Array(this.lowTaps * 2)
 
-    // On-demand Video-band FIR (1900 ± 680 Hz, 1.4 ms) used when SNR < 13 dB to reject 700-1450 Hz noise.
-    this.hpix = sstvLowpass(sampleRate, 680, 1.4)
-    this.pixTaps = this.hpix.length; this.pixHalf = (this.pixTaps - 1) >> 1
-    this._pixR = new Float64Array(this.pixTaps * 2); this._pixI = new Float64Array(this.pixTaps * 2)
+    // On-demand ridge tracker (see trackRidge), used instead of the plain
+    // discriminator below 13 dB. Works on a decimated baseband around 1900 Hz.
+    this.rdD = Math.max(1, Math.floor(sampleRate / 8000)); this.rdRate = sampleRate / this.rdD
+    this.hrd = sstvLowpass(sampleRate, 600, 5); this.rdHalf = (this.hrd.length - 1) >> 1
+    this.hres = sstvLowpass(this.rdRate, 300, 2)
+    this.ridge = null
 
     this._hdrR = new Float64Array(this.taps * 2); this._hdrI = new Float64Array(this.taps * 2)
 
@@ -330,6 +337,7 @@ export class SstvReceiver {
 
     this.zr = 0; this.zi = 0; this.zp = 0; this.level = 0; this.levelAlpha = 1 / sampleRate
     this.sig = new Float32Array(this.ring)
+    this.raw = new Float32Array(this.ring)
     this.freq = new Float32Array(this.ring)
     this.pow = new Float32Array(this.ring)
     this.rawPow = new Float32Array(this.ring)
@@ -340,7 +348,7 @@ export class SstvReceiver {
     this.hdrFreqBuf = new Float64Array(Math.ceil(0.65 * sampleRate))
     this.hdrPowBuf = new Float64Array(Math.ceil(0.65 * sampleRate))
     this.lowFreqBuf = new Float64Array(Math.ceil(0.42 * sampleRate))
-    this.pixFreqBuf = new Float64Array(Math.ceil(0.22 * sampleRate))
+    this.lowPowBuf = new Float64Array(this.lowFreqBuf.length)
     this.scratch = new Float64Array(512); this.visRead = new Float64Array(8)
 
     this.events = []
@@ -352,10 +360,10 @@ export class SstvReceiver {
     this.suppressBlindUntil = 0
 
     this.state = 'idle'; this.lineIndex = 0; this.scanLineIndex = 0; this.mode = null; this.image = null
-    this.offset = 0; this.gain = 1; this.currentCenter = MIX_HZ; this.currentGain = 1
-    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrN = 0; this.window = 0.5
+    this.offset = 0; this.gain = 1
+    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrSeen = 0; this.snrN = 0; this.window = 0.5
     this.histX = new Float64Array(16); this.histY = new Float64Array(16); this.histN = 0; this.histAt = 0
-    this.reAnchor = null; this.forceNarrowAll = false
+    this.reAnchor = null; this.weakLeader = false
 
     this.yRows = [new Float32Array(MAX_WIDTH), new Float32Array(MAX_WIDTH)]
     this.ry = new Float32Array(MAX_WIDTH).fill(128)
@@ -402,9 +410,9 @@ export class SstvReceiver {
     this.events.length = 0
     if (this.state === 'image') this.endImage(false, this.expected)
     this.visQueue.length = 0
-    this.gain = 1; this.currentGain = 1; this.currentCenter = MIX_HZ
+    this.gain = 1
     this.offset = this.manualOffsetHz !== null ? this.manualOffsetHz : clamp(offsetHz, -250, 250)
-    this.forceNarrowAll = false
+    this.weakLeader = false
     let startAt = atSample !== null ? atSample : this.avail
     // If enough audio is already in the ring, snap onto the sync comb phase of the chosen mode.
     const P = mode.lineMs * MS * this.sampleRate
@@ -429,8 +437,12 @@ export class SstvReceiver {
     return 10 * Math.log10(Math.max(1e-3, S / Math.max(N, this.m2 * 1e-4)) * this.snrScale)
   }
 
+  // For display: null when the moment estimate has collapsed, which happens with
+  // hum or a voice as strong as the tone and says nothing about the picture.
+  get shownSnrDb() { const snr = this.snrDb; return snr !== null && snr > SNR_LOST ? snr : null }
+
   demod(x, from, to) {
-    const { h, taps, hHalf, bufR, bufI, rotC, rotS, sig, freq, pow, rawPow, delay, sigIirDelay, mask,
+    const { h, taps, hHalf, bufR, bufI, rotC, rotS, sig, raw, hpfDelay, freq, pow, rawPow, delay, sigIirDelay, mask,
       hb0, ha1, ha2, h2b0, h2a1, h2a2, lb0, lb1, lb2, la1, la2, eb0, eb1, eb2, ea1, ea2, rb0, rb1, rb2, ra1, ra2 } = this
     const k = this.sampleRate / (2 * Math.PI)
     let { oc, os, bp, zr, zi, zp, level, n, hs1, hs2, h2s1, h2s2, ls1, ls2, es1, es2, rawEs1, rawEs2 } = this
@@ -450,6 +462,7 @@ export class SstvReceiver {
       const env2 = eb0 * vp2 + es1; es1 = eb1 * vp2 - ea1 * env2 + es2; es2 = eb2 * vp2 - ea2 * env2
       const floor = Math.max(1e-12, level * 1e-4)
       const vsig = env2 > floor ? vb / Math.sqrt(env2 + 1e-18) : 0
+      if (n >= hpfDelay) raw[(n - hpfDelay) & mask] = v0
       const sigAt = n - sigIirDelay
       if (sigAt >= 0) sig[sigAt & mask] = vsig
 
@@ -508,6 +521,109 @@ export class SstvReceiver {
     return len
   }
 
+  // Threshold extension for weak or echoing pictures. A discriminator follows
+  // whatever is strongest at each instant: when the tone fades (white is often
+  // 5-10 dB weaker through a small speaker and a room) it jumps to the echo of
+  // earlier pixels or to noise, and white turns black. Here the whole line is
+  // looked at first:
+  //  1. Baseband around 1900 Hz with a 5 ms FIR (1300-2500 Hz), taken before the
+  //     AGC, so hum and voices below 1 kHz neither beat with it nor pump it.
+  //  2. 4 ms spectra every 1 ms, 25 Hz bins, +6 dB from black to white.
+  //  3. Viterbi: the most energetic path whose jumps are paid for (bounded, so
+  //     a real edge in the picture still passes).
+  //  4. Residual FM within +-300 Hz of that path, weighted by its power.
+  // Leaves prefix sums (power-weighted Hz, power) that ridgeMean() averages.
+  trackRidge(from, to) {
+    const { raw, mask, rdD: D, rdRate: fs, hrd, rdHalf, hres } = this
+    const pad = Math.ceil(0.006 * this.sampleRate), n = Math.ceil((to - from + 2 * pad) / D), base = Math.floor(from) - pad
+    if (!this.ridge || this.ridge.re.length < n) {
+      const a = () => new Float64Array(n + 16)
+      this.ridge = { re: a(), im: a(), num: a(), den: a(), hz: a(), zr: a(), zi: a() }
+    }
+    const { re, im, num, den, hz, zr, zi } = this.ridge, TAU = 2 * Math.PI, sr = this.sampleRate
+    const center = 1900 + this.offset, len = (n - 1) * D + 2 * rdHalf + 1, s0 = base - rdHalf
+    if (!this.rdMixR || this.rdMixR.length < len) { this.rdMixR = new Float64Array(len + 64); this.rdMixI = new Float64Array(len + 64) }
+    const mr = this.rdMixR, mi = this.rdMixI, w = TAU * center / sr, rc = Math.cos(w), rs = Math.sin(w)
+    let oc = 1, os = 0
+    for (let i = 0; i < len; i++) {
+      const at = s0 + i, v = at >= 0 && at < this.n - this.hpfDelay ? raw[at & mask] : 0
+      mr[i] = v * oc; mi[i] = -v * os
+      const c = oc * rc - os * rs; os = os * rc + oc * rs; oc = c
+      if ((i & 255) === 255) { const g = 1 / Math.hypot(oc, os); oc *= g; os *= g }
+    }
+    let total = 0
+    for (let k = 0; k < n; k++) {
+      const a = k * D, b = a + 2 * rdHalf
+      let x = hrd[rdHalf] * mr[a + rdHalf], y = hrd[rdHalf] * mi[a + rdHalf]
+      for (let j = 0; j < rdHalf; j++) { x += hrd[j] * (mr[a + j] + mr[b - j]); y += hrd[j] * (mi[a + j] + mi[b - j]) }
+      re[k] = x; im[k] = y; total += x * x + y * y
+    }
+
+    const B = RIDGE_BINS, hop = Math.max(1, Math.round(0.001 * fs)), W = Math.round(0.004 * fs) | 1, hW = W >> 1, T = Math.ceil(n / hop)
+    if (!this.rdCos) {
+      this.rdCos = new Float64Array(B * W); this.rdSin = new Float64Array(B * W)
+      for (let b = 0; b < B; b++) for (let j = 0; j < W; j++) {
+        const f = (b - (B >> 1)) * 25, win = (0.5 - 0.5 * Math.cos(TAU * (j + 1) / (W + 1))) * 10 ** (6 / 20 * f / 800)
+        this.rdCos[b * W + j] = win * Math.cos(TAU * f * (j - hW) / fs); this.rdSin[b * W + j] = win * Math.sin(TAU * f * (j - hW) / fs)
+      }
+    }
+    if (!this.rdBack || this.rdBack.length < T * B) this.rdBack = new Uint8Array(T * B)
+    const back = this.rdBack, C = this.rdCos, Sn = this.rdSin, E = new Float64Array(B), tiny = 1e-6 * total / n + 1e-20
+    let sc = new Float64Array(B), nx = new Float64Array(B)
+    for (let t = 0; t < T; t++) {
+      const mid = t * hop; let sum = 0
+      for (let b = 0; b < B; b++) {
+        let x = 0, y = 0
+        for (let j = 0, q = b * W, i = mid - hW; j < W; j++, q++, i++) if (i >= 0 && i < n) { x += re[i] * C[q] + im[i] * Sn[q]; y += im[i] * C[q] - re[i] * Sn[q] }
+        sum += E[b] = x * x + y * y + tiny
+      }
+      // Linear jump cost capped at RIDGE_CAP: best of staying near (two sweeps) or a free jump.
+      let top = 0
+      for (let b = 1; b < B; b++) if (sc[b] > sc[top]) top = b
+      for (let b = 0; b < B; b++) { nx[b] = sc[b]; back[t * B + b] = b }
+      for (let b = 1; b < B; b++) if (nx[b - 1] - RIDGE_STEP > nx[b]) { nx[b] = nx[b - 1] - RIDGE_STEP; back[t * B + b] = back[t * B + b - 1] }
+      for (let b = B - 2; b >= 0; b--) if (nx[b + 1] - RIDGE_STEP > nx[b]) { nx[b] = nx[b + 1] - RIDGE_STEP; back[t * B + b] = back[t * B + b + 1] }
+      for (let b = 0; b < B; b++) {
+        if (sc[top] - RIDGE_CAP > nx[b]) { nx[b] = sc[top] - RIDGE_CAP; back[t * B + b] = top }
+        nx[b] += Math.log(E[b] / sum + 1e-3)
+      }
+      const s = sc; sc = nx; nx = s
+    }
+    let b = 0
+    for (let k = 1; k < B; k++) if (sc[k] > sc[b]) b = k
+    let prev = 0
+    for (let t = T - 1; t >= 0; t--) {
+      const f = (b - (B >> 1)) * 25
+      if (t === T - 1) for (let k = t * hop; k < n; k++) hz[k] = f
+      else for (let j = 0; j < hop; j++) hz[t * hop + j] = f + (prev - f) * j / hop
+      prev = f; b = back[t * B + b]
+    }
+
+    let ph = 0
+    for (let k = 0; k < n; k++) {
+      ph += TAU * hz[k] / fs; const c = Math.cos(ph), s = Math.sin(ph)
+      zr[k] = re[k] * c + im[k] * s; zi[k] = im[k] * c - re[k] * s
+    }
+    const hl = hres.length, hh = hl >> 1, floor = tiny
+    let pr = 0, pi = 0; num[0] = den[0] = 0
+    for (let k = 0; k < n; k++) {
+      let x = 0, y = 0
+      for (let j = Math.max(0, hh - k), e = Math.min(hl, n + hh - k); j < e; j++) { x += hres[j] * zr[k + j - hh]; y += hres[j] * zi[k + j - hh] }
+      const p = x * x + y * y + floor, d = clamp(Math.atan2(y * pr - x * pi, x * pr + y * pi) * fs / TAU, -300, 300)
+      num[k + 1] = num[k] + p * (hz[k] + d); den[k + 1] = den[k] + p
+      pr = x; pi = y
+    }
+    this.ridge.base = base; this.ridge.n = n
+  }
+
+  // Power-weighted mean frequency over samples [a, b), as sent (offset removed).
+  ridgeMean(a, b) {
+    const { num, den, base, n } = this.ridge, D = this.rdD
+    const u = clamp((a - base) / D + 0.5, 0, n - 1), v = clamp((b - base) / D + 0.5, u + 1e-3, n)
+    const at = (arr, x) => { const i = Math.min(n - 1, Math.floor(x)); return arr[i] + (x - i) * (arr[i + 1] - arr[i]) }
+    return 1900 + (at(num, v) - at(num, u)) / (at(den, v) - at(den, u))
+  }
+
   // Median + IQR trimmed mean, ignoring silent samples (f === 0). Immune to
   // 2nd-harmonic beat plateaus and FM click outliers without allocating memory.
   robustMean(arr, a, b, isRing = true, offset = 0) {
@@ -531,7 +647,7 @@ export class SstvReceiver {
   }
 
   mean(a, b) { return this.robustMean(this.freq, a, b, true) }
-  tone(f) { return this.currentCenter + (f - this.currentCenter) / this.currentGain - this.offset }
+  tone(f) { return MIX_HZ + (f - MIX_HZ) / this.gain - this.offset }
 
   analyze() {
     const sr = this.sampleRate
@@ -660,16 +776,48 @@ export class SstvReceiver {
       const edge = this.findEdge(expSync + S - 18 * MS * sr, expSync + S + 18 * MS * sr, S, i === 0 && mode.preSyncMs === 0 && syncOff === 0)
       if (edge !== null) offsets.push(edge - S - expSync)
     }
-    if (offsets.length >= 2) {
-      offsets.sort((a, b) => a - b)
-      if (offsets[offsets.length - 1] - offsets[0] <= 2 * MS * sr ||
-          (offsets.length === 3 && (offsets[1] - offsets[0] <= 1.5 * MS * sr || offsets[2] - offsets[1] <= 1.5 * MS * sr))) {
-        const snap = offsets[offsets.length >> 1]
-        if (Math.abs(snap) > 0.8 * MS * sr && Math.abs(snap) <= 18 * MS * sr) lineStart += snap
+    offsets.sort((a, b) => a - b)
+    if (offsets.length >= 2 && (offsets[offsets.length - 1] - offsets[0] <= 2 * MS * sr ||
+        (offsets.length === 3 && (offsets[1] - offsets[0] <= 1.5 * MS * sr || offsets[2] - offsets[1] <= 1.5 * MS * sr)))) {
+      const snap = offsets[offsets.length >> 1]
+      if (Math.abs(snap) > 0.8 * MS * sr && Math.abs(snap) <= 18 * MS * sr) lineStart += snap
+    } else {
+      // The edges disagree. Some encoders leave out the first sync pulse, which
+      // puts every later one a whole pulse early, out of reach of the search
+      // above: look further back for the pulses of the following lines.
+      const reach = S + 10 * MS * sr, step = 0.25 * MS * sr
+      let top = 0.4, shift = 0
+      for (let d = -reach; d <= 18 * MS * sr; d += step) {
+        let s = 0, n = 0
+        for (let i = 1; i < 3; i++) {
+          const at = lineStart + i * P + syncOff + d
+          if (lineStart + i * P + syncOff + 18 * MS * sr + 2 * S > this.avail) break
+          s += this.syncContrast(at, S); n++
+        }
+        if (n && s / n > top) { top = s / n; shift = d }
       }
+      lineStart += shift
     }
     this.startImage(mode, lineStart, 0.5)
     return true
+  }
+
+  // How much a 1200 Hz pulse of S samples stands out at `at`: coherent share of
+  // the power there (0..1) minus the mean share of its two neighbours.
+  syncContrast(at, S) {
+    const { sig, mask } = this, len = Math.round(S), w = 2 * Math.PI * (1200 + this.offset) / this.sampleRate
+    const rc = Math.cos(w), rs = Math.sin(w), from = Math.round(at) - len
+    if (from < Math.max(0, this.avail - this.ring + 64) || from + 3 * len > this.avail) return 0
+    let oc = 1, os = 0, out = 0
+    for (let part = 0; part < 3; part++) {
+      let x = 0, y = 0, e = 0
+      for (let i = from + part * len, end = i + len; i < end; i++) {
+        const v = sig[i & mask]; x += v * oc; y += v * os; e += v * v
+        const c = oc * rc - os * rs; os = os * rc + oc * rs; oc = c
+      }
+      out += (part === 1 ? 1 : -0.5) * (e > 1e-9 ? 2 * (x * x + y * y) / (len * e) : 0)
+    }
+    return out
   }
 
   alignVis(t0, off) {
@@ -751,7 +899,7 @@ export class SstvReceiver {
       const m2 = sP / nP, m4 = qP / nP, S = Math.sqrt(Math.max(0, 2 * m2 * m2 - m4)), N = m2 - S
       leaderSnr = 10 * Math.log10(Math.max(1e-3, S / Math.max(N, m2 * 1e-4)) * this.snrScale)
     }
-    this.forceNarrowAll = leaderSnr < 12
+    this.weakLeader = leaderSnr < 12
     let g = 1
     if (leaderSnr < 9 && wLen > 0) {
       let ones = 0, wsum = 0
@@ -764,9 +912,15 @@ export class SstvReceiver {
       const gMeas = (lead - wsum / 8) / (1900 - (ones * 1100 + (8 - ones) * 1300) / 8)
       if (gMeas >= 0.5 && gMeas <= 1.0) g = gMeas
     }
-    this.gain = g; this.currentGain = g; this.currentCenter = MIX_HZ
+    this.gain = g
     if (this.manualOffsetHz === null && g < 0.99) {
       this.offset = clamp((lead - MIX_HZ) / this.gain + MIX_HZ - 1900, -150, 150)
+    }
+    // Hum and voices pull the leader reading by 10-20 Hz, a visible colour cast
+    // in the YUV modes: on a weak leader read it with the tracker.
+    if (this.weakLeader && this.manualOffsetHz === null) {
+      const a = t0 - 0.27 * sr, b = t0 - 0.02 * sr
+      if (a > 0) { this.trackRidge(a, b); this.offset = clamp(this.ridgeMean(a, b) + this.offset - 1900, -150, 150) }
     }
     return mode
   }
@@ -881,9 +1035,9 @@ export class SstvReceiver {
     }
     if (bestHit.score - secondScore < 0.16) return false
 
-    this.gain = 1; this.currentGain = 1; this.currentCenter = MIX_HZ
+    this.gain = 1
     this.offset = this.manualOffsetHz !== null ? this.manualOffsetHz : 0
-    this.forceNarrowAll = false
+    this.weakLeader = false
     let lineStart = from + bestHit.phaseSamp - (bestMode.syncOffsetMs || 0) * MS * sr
     // Rewind within the available ring so we recover the 3.5 s already buffered.
     const P = bestHit.P
@@ -900,7 +1054,7 @@ export class SstvReceiver {
     const i0 = Math.max(0, Math.ceil(lineStart - 0.3 * this.sampleRate)), i1 = Math.max(i0 + 1, Math.ceil(lineStart))
     for (let i = i0; i < i1; i++) p += this.rawPow[i & this.mask]
     this.refPow = Math.max(1e-9, p / (i1 - i0))
-    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrN = 0; this.window = 0.5
+    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrSeen = 0; this.snrN = 0; this.window = 0.5
     this.image = new Uint8ClampedArray(mode.width * mode.height * 4)
     for (let i = 3; i < this.image.length; i += 4) this.image[i] = 255
     this.ry.fill(128); this.by.fill(128)
@@ -911,7 +1065,7 @@ export class SstvReceiver {
   }
 
   endImage(complete, at) {
-    this.events.push({ type: 'end', complete, mode: this.mode.id, lines: this.lineIndex, snrDb: this.snrN ? this.snrSum / this.snrN : null })
+    this.events.push({ type: 'end', complete, mode: this.mode.id, lines: this.lineIndex, snrDb: 2 * this.snrSeen > this.snrN ? this.snrSum / this.snrSeen : null })
     this.state = 'idle'; this.scan = Math.max(this.scan, at); this.resetHeader()
     this.blindNextAt = Math.max(this.blindNextAt, Math.round(at + 2.5 * this.sampleRate))
   }
@@ -939,13 +1093,15 @@ export class SstvReceiver {
     const Si = Math.round(S), P = Math.round(MS * this.sampleRate)
     const j0 = Math.ceil(from), j1 = Math.floor(to), base = j0 - Si, len = j1 + Si - base
     if (len <= 0 || len + 1 > c.length) return null
-    const lowOk = this.demodBandWindow(base, base + len, 1250 + off, this.hlow, this.lowTaps, this.lowHalf, this._lowR, this._lowI, lowFreqBuf) === len
-    const sigOk = this.demodBandWindow(base, base + len, MIX_HZ, this.h, this.taps, this.hHalf, this._hdrR, this._hdrI, hdrFreqBuf) === len
+    const lowOk = this.demodBandWindow(base, base + len, 1250 + off, this.hlow, this.lowTaps, this.lowHalf, this._lowR, this._lowI, lowFreqBuf, this.lowPowBuf) === len
+    const sigOk = this.demodBandWindow(base, base + len, MIX_HZ, this.h, this.taps, this.hHalf, this._hdrR, this._hdrI, hdrFreqBuf, this.hdrPowBuf) === len
     c[0] = 0
     for (let k = 0; k < len; k++) {
       const fw = sigOk ? hdrFreqBuf[k] : freq[(base + k) & mask]
       const fl = lowOk ? lowFreqBuf[k] : fw
-      const f = (fl > 0 && fl - off < 1420) ? fl : fw
+      // The low band always reads near 1200 Hz, also on bare noise: believe it only
+      // when it holds a real share of the power.
+      const f = (fl > 0 && fl - off < 1420 && (!sigOk || this.lowPowBuf[k] > SYNC_SHARE * this.hdrPowBuf[k])) ? fl : fw
       c[k + 1] = c[k] + (f === 0 ? 0 : clamp((1350 + off - f) / 150, -1, 1))
     }
     let best = -Infinity, bj = -1
@@ -966,7 +1122,7 @@ export class SstvReceiver {
   // Every sync pulse is a 1200 Hz reference: follow a detuned or drifting
   // receiver (and correct a VIS-less start, which assumes no offset).
   trackOffset(syncStart, S) {
-    if (this.manualOffsetHz !== null || this.gain !== 1) return
+    if (this.manualOffsetHz !== null || (this.gain !== 1 && !this.weakLeader)) return
     const len = this.demodBandWindow(syncStart + 0.25 * S, syncStart + 0.75 * S, 1200 + this.offset, this.hlow, this.lowTaps, this.lowHalf, this._lowR, this._lowI, this.lowFreqBuf)
     if (!len) return
     const hz = this.robustMean(this.lowFreqBuf, 0, len, false) - 1200
@@ -980,8 +1136,29 @@ export class SstvReceiver {
     this.offset = clamp(this.offset + 0.3 * error, -150, 150)
   }
 
+  // Weak signal: a single edge is easily moved by echo or a voice, so slide the
+  // expected sync positions of the last lines together and keep the shift where
+  // the pulses stand out most. Returns the end of this line's pulse, or null.
+  findCombEdge(center, period, S, winMs) {
+    const sr = this.sampleRate, step = 0.25 * MS * sr, R = Math.ceil(winMs / 0.25)
+    const lines = Math.min(6, this.scanLineIndex + 1), sc = new Float64Array(2 * R + 1)
+    let used = 0
+    for (let l = 0; l < lines; l++) {
+      const at = center - S - l * period
+      if (this.scanLineIndex - l === 0 && this.scanLineIndex > 0) break // the VIS stop bit runs into the first pulse
+      if (at - R * step - 2 * S < this.avail - this.ring) break
+      for (let k = 0; k <= 2 * R; k++) sc[k] += this.syncContrast(at + (k - R) * step, S)
+      used++
+    }
+    let b = 1
+    for (let k = 1; k < 2 * R; k++) if (sc[k] > sc[b]) b = k
+    if (!used || !(sc[b] > 0.35 * used) || b === 1 || b === 2 * R - 1) return null
+    const den = sc[b - 1] - 2 * sc[b] + sc[b + 1]
+    return center + (b - R + (den < 0 ? clamp(0.5 * (sc[b - 1] - sc[b + 1]) / den, -0.5, 0.5) : 0)) * step
+  }
+
   // Lost audio shifts every later sync by an arbitrary amount. Scan half a line
-  // to each side, preferring the position that confirms the previous candidate.
+  // to each side for the clearest pulse, with a bonus for confirming the previous candidate.
   findEdgeWide(center, period, S, lineIdx) {
     const step = 30 * MS * this.sampleRate, hits = []
     for (let d = -period / 2; d < period / 2; d += step) {
@@ -993,7 +1170,8 @@ export class SstvReceiver {
     const want = this.reAnchor
       ? this.reAnchor.start + (lineIdx - this.reAnchor.line) * period + syncOff + S
       : center
-    return hits.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a)
+    const score = edge => this.syncContrast(edge - S, S) + (Math.abs(edge - want) <= 1.5 * MS * this.sampleRate ? 0.3 : 0)
+    return hits.reduce((a, b) => score(b) > score(a) ? b : a)
   }
 
   decodeLine() {
@@ -1012,7 +1190,14 @@ export class SstvReceiver {
     const winMs = pred === null ? 16 : this.misses >= 4 ? 12 : 1.5
     const center = pred === null ? e + syncOff + S : pred
     const first = lineIdx === 0 && (mode.preSyncMs || 0) === 0 && syncOff === 0
-    const edge = this.lockSlant ? null : this.findEdge(center - winMs * MS * sr, center + winMs * MS * sr, S, first)
+    const snrNow = this.snrN ? this.snrDb : null, weak = this.snrN > 3 ? snrNow !== null && snrNow < 13 : this.weakLeader
+    let edge = null, at = center, reach = winMs
+    if (weak && !this.lockSlant && lineIdx > 0 && (pred === null || this.misses >= 1)) {
+      const comb = this.findCombEdge(center, fit ? fit.b : nominal, S, pred === null ? 8 : 3)
+      if (comb !== null) { at = comb; reach = 1.5; edge = comb }
+    }
+    const fine = this.lockSlant || (weak && first) ? null : this.findEdge(at - reach * MS * sr, at + reach * MS * sr, S, first)
+    if (fine !== null) edge = fine
 
     let found = edge
     if (searching && (found === null || (fit && Math.abs(found - center) > 1.5 * MS * sr))) {
@@ -1025,7 +1210,12 @@ export class SstvReceiver {
       start = found - S - syncOff
       if (fit && Math.abs(start - (fit.a + fit.b * lineIdx)) > 1.5 * MS * sr) {
         if (this.misses >= 4) {
-          if (this.reAnchor && Math.abs(start - (this.reAnchor.start + (lineIdx - this.reAnchor.line) * nominal)) <= 1.5 * MS * sr) {
+          const back = this.reAnchor, kept = fit.a + fit.b * lineIdx
+          // Two edges that agree can also be an echo or a shape in the picture:
+          // move only where the pulses stand out more than where they were expected.
+          if (back && Math.abs(start - (back.start + (lineIdx - back.line) * nominal)) <= 1.5 * MS * sr &&
+              this.syncContrast(start + syncOff, S) + this.syncContrast(back.start + syncOff, S) >
+              this.syncContrast(kept + syncOff, S) + this.syncContrast(kept - (lineIdx - back.line) * fit.b + syncOff, S) + 0.2) {
             this.histN = 0; this.histAt = 0
             this.histX[0] = this.reAnchor.line; this.histY[0] = this.reAnchor.start
             this.histAt = 1; this.histN = 1; this.reAnchor = null
@@ -1054,6 +1244,7 @@ export class SstvReceiver {
     this.measureSnr(lineStart, period)
     const ms = MS * sr * period / baseNominal
     const shiftedStart = lineStart + this.manualPhaseMs * ms
+    this.lineFrom = shiftedStart; this.lineTo = shiftedStart + period; this.ridgeLine = -1
 
     if (mode.family === 'robot36') this.robot36Line(shiftedStart, ms)
     else if (mode.family === 'robot72') this.robot72Line(shiftedStart, ms)
@@ -1104,30 +1295,24 @@ export class SstvReceiver {
     const a = this.m2 > 0 ? 0.3 : 1
     if (m2 > 0) { const k = 1 / m2; this.m2 += a * (1 - this.m2); this.m4 += a * (m4 * k * k - this.m4) }
     const snr = this.snrDb; if (snr === null) return
-    this.snrSum += snr; this.snrN++; this.window = pixelWindow(snr)
+    this.snrN++; if (snr > SNR_LOST) { this.snrSum += snr; this.snrSeen++ }
+    this.window = pixelWindow(snr)
   }
 
-  scanLine(t, dur, n, out, scale, winOverride = this.window, forceNarrow = false) {
+  scanLine(t, dur, n, out, scale, winOverride = this.window, forceWeak = false) {
     const w = dur / n, m = (1 - winOverride) / 2, lastSnr = this.snrN ? this.snrDb : 20
-    const useNarrow = this.forceNarrowAll || forceNarrow || (lastSnr !== null && lastSnr < 13)
-    let arr = this.freq, isRing = true, bufOff = 0
-    this.currentCenter = MIX_HZ; this.currentGain = this.gain
-    if (useNarrow) {
-      const margin = Math.ceil(Math.max(0, (winOverride - 1) * 0.5 * w) + 4)
-      const s0 = Math.floor(t) - margin, s1 = Math.ceil(t + dur) + margin
-      if (s0 >= 0 && s1 - s0 <= this.pixFreqBuf.length) {
-        const len = this.demodBandWindow(s0, s1, 1900, this.hpix, this.pixTaps, this.pixHalf, this._pixR, this._pixI, this.pixFreqBuf)
-        if (len > 0) {
-          arr = this.pixFreqBuf; isRing = false; bufOff = s0; this.currentCenter = 1900
-          this.currentGain = clamp(0.84 + 0.16 * clamp((lastSnr ?? 10) / 8, 0, 1), 0.80, 1.0)
-        }
-      }
+    // A weak leader asks for the tracker until the picture has an SNR of its own.
+    const weak = forceWeak || (lastSnr !== null && lastSnr < 13) || (this.weakLeader && !(this.snrN > 3))
+    if (weak) {
+      if (this.ridgeLine !== this.scanLineIndex) { this.trackRidge(this.lineFrom, this.lineTo); this.ridgeLine = this.scanLineIndex }
+      const half = Math.max(0.75, 0.5 * winOverride) * w
+      for (let k = 0; k < n; k++) { const c = t + (k + 0.5) * w; out[k] = clamp((this.ridgeMean(c - half, c + half) - 1500) / 800, 0, 1) * scale }
+      return
     }
     for (let k = 0; k < n; k++) {
-      const a = t + k * w, f = this.robustMean(arr, a + m * w, a + (1 - m) * w, isRing, bufOff)
+      const a = t + k * w, f = this.mean(a + m * w, a + (1 - m) * w)
       out[k] = clamp((this.tone(f) - 1500) / 800, 0, 1) * scale
     }
-    this.currentCenter = MIX_HZ; this.currentGain = this.gain
   }
 
   // Horizontal linear interpolation on half-width (160 -> 320) chroma samples.

@@ -84,6 +84,15 @@ la decodificación de archivos, el rescate post-recepción y las pruebas de Node
    - Al validar el VIS, engancha `lineStart` cuando ≥ 2 de los 3 primeros
      pulsos de sincronía coinciden en ≤ 1,5 ms (corrige deslizamientos de
      `+10..15 ms` del VIS bajo eco).
+   - `findEdge` solo cree la lectura de la banda de 1200 Hz si contiene al menos
+     el 20 % de la potencia (`SYNC_SHARE`): con ruido solo también lee ≈ 1200 Hz
+     y cualquier zona clara parecía una sincronía.
+   - Si los primeros flancos no concuerdan, busca con `syncContrast` los pulsos
+     de las líneas 1 y 2 hasta un pulso entero antes: hay emisores que omiten el
+     primer pulso de sincronía y adelantan así toda la imagen.
+   - Con señal débil y sin enganche firme, `findCombEdge` desliza juntas las
+     últimas líneas (hasta 6). Un reenganche se acepta solo si los pulsos
+     destacan más en el sitio nuevo que en el previsto.
    - Si ocurre un microcorte de audio (*xrun* de 5–15 ms en móvil/Bluetooth) y
      se acumulan ≥ 4 fallos de sync, reabre la ventana a ±12 ms y exige dos
      aciertos coherentes consecutivos para reanclar la recta sin caminar por
@@ -95,9 +104,17 @@ la decodificación de archivos, el rescate post-recepción y las pruebas de Node
 5. **Estimación robusta de píxeles, SNR y croma.**
    - `robustMean`: mediana exacta + recorte `±2,2·IQR` ignorando muestras
      mudas (`f = 0`), inmune al sesgo asimétrico del batido de 2.º armónico.
-   - Con `SNR < 13 dB` (o croma `< 15 dB`), los píxeles se demodulan bajo
-     demanda desde `sig[]` centrados en **`1900 ± 680 Hz`**, eliminando el
-     ruido y eco de `700–1450 Hz`.
+   - Con `SNR < 13 dB` (o croma `< 15 dB`) los píxeles salen del **seguidor de
+     cresta** (`trackRidge`), que mira la línea entera antes de decidir: banda
+     base a 1900 Hz con FIR de 5 ms (1300–2500 Hz) tomada **antes del AGC**,
+     espectros de 4 ms cada 1 ms en pasos de 25 Hz con +6 dB de negro a blanco,
+     camino de Viterbi con coste de salto acotado y discriminador residual a
+     ±300 Hz de ese camino, promediado por potencia (`ridgeMean`). El
+     discriminador simple seguía en cada instante lo más fuerte: cuando el
+     blanco llega débil (altavoz pequeño y sala) saltaba al eco y pintaba negro.
+   - `measureSnr` se colapsa con un zumbido tan fuerte como el tono. Por debajo
+     de −10 dB no se muestra (`shownSnrDb`, `end.snrDb = null`): no dice nada de
+     la imagen.
    - `measureSnr` toma la mediana de `M4/M2²` en sub-bloques estacionarios de
      4 ms, manteniéndose precisa bajo fading lento (`±65 %`) y pendientes de
      altavoz.
@@ -155,6 +172,17 @@ de prueba a 48 kHz, semilla 11:
 | Micro-altavoz 2.º armónico (`HPF 1450 + sat.`) | sin cabecera (0 %) | **11,0 / 16,9** | sin cabecera (0 %) | **7,8 / 9,5** |
 | Tarjetas `88,2 / 96 kHz` | sin cabecera (0 %) | **1,38 / 3,25** | sin cabecera (0 %) | **0,52 / 0,61** |
 | Eco de sala `0 dB` (cabeceras, 16 salas) | 13/16 | **14/16** | 13/16 | **14/16** |
+
+Con el seguidor de cresta y la sincronía por contraste (luma / media RGB):
+Robot 36 a 10, 6 y 3 dB 9,8 / 14,8, 13,4 / 19,5 y 17,4 / 24,9; Martin M1 5,6 / 7,8,
+7,7 / 10,8 y 9,9 / 14,1; habitación 17,0 / 24,3 y 9,7 / 13,7.
+
+El caso «altavoz pequeño, sala y zumbido» reproduce una recepción PD 90 real
+(blanco 5,5 dB más débil que el negro, eco, zumbido de 520 Hz como el tono, voces
+alrededor de 1200 Hz): luma 20,4 → 11,5 (PD 90), 37,1 → 11,7 (Martin M1, que
+además perdía la sincronía hasta 68 ms) y 32,7 → 16,2 (Robot 36). En la grabación
+real el desfase máximo de línea bajó de 91 a 0,7 ms. Un golpe o una voz más fuerte
+que el tono sigue estropeando las líneas en que ocurre.
 
 ## Pendiente
 
