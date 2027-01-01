@@ -10,6 +10,9 @@ navegador: no se envía audio. Implementación propia con técnicas estándar.
   impulsos y ritmo irregular. Lo usan la página y las pruebas.
 - `src/utils/cwDecodeSession.js` y `src/workers/cwDecoder.worker.js`: sesión en un Worker.
 - `src/utils/cwBrowser.js`: grafo de audio. Reutiliza `sstvCapture.worklet.js` y `micCapture.js`.
+- `src/utils/cwHeardAudio.js`: últimos 10 minutos del micrófono, en memoria. «Guardar WAV»
+  los descarga en cualquier momento, sin haberlo previsto ni parar la escucha: son las
+  muestras que recibe el decodificador, a 16-24 kHz, sin filtro ni cambio de nivel.
 - `src/pages/CwDecoder.jsx` y `src/styles/cw-decoder.css`.
 
 ## Método
@@ -48,7 +51,7 @@ La S/R es la potencia del tono con la llave pulsada frente al ruido en 2500 Hz.
 - Una sola estación a la vez. Dos señales a menos de unos 50 Hz se mezclan.
 - El umbral depende de la velocidad: unos −9 dB a 12 WPM, −6 dB a 20, −3 dB a 40-50.
 - QSB de 20 dB más rápido que un segundo rompe letras.
-- Los archivos se limitan a 150 MB y 30 minutos; las grabaciones, a 10 minutos.
+- Los archivos se limitan a 150 MB y 30 minutos; de la escucha se conservan los últimos 10.
 - En automático se ignoran señales 30 dB más flojas que la más fuerte de la banda; a mano, no.
 - El tono manual se centra solo en la señal que haya a menos de 30 Hz.
 - Con ruido solo puede escapar alguna letra suelta, sobre todo con sensibilidad alta.

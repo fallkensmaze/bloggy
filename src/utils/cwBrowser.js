@@ -1,5 +1,5 @@
 import captureUrl from '../worklets/sstvCapture.worklet.js?worker&url'
-import { Decimator } from './cwDecoder.js'
+import { HeardAudio } from './cwHeardAudio.js'
 import { openMicrophone, holdScreen } from './micCapture.js'
 
 // Audio en directo para /decodificador-morse: micrófono o una grabación reproducida. El worklet
@@ -18,7 +18,7 @@ export class LiveCwReceiver {
     this.callbacks = callbacks
     this.closed = false
     this.active = false
-    this.recording = null
+    this.heard = null
   }
 
   async start() {
@@ -43,8 +43,10 @@ export class LiveCwReceiver {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
       })
       this.capture.onprocessorerror = () => this.stopWithReason('El procesador de audio ha fallado. Vuelve a empezar.', true)
-      if (mic) this.input = this.context.createMediaStreamSource(this.stream)
-      else {
+      if (mic) {
+        this.heard = new HeardAudio(this.context.sampleRate)
+        this.input = this.context.createMediaStreamSource(this.stream)
+      } else {
         const { samples, sampleRate } = this.source
         const buffer = this.context.createBuffer(1, samples.length, sampleRate)
         buffer.copyToChannel(samples, 0)
@@ -68,7 +70,7 @@ export class LiveCwReceiver {
       this.decoder.postMessage({ type: 'init', sampleRate: this.context.sampleRate, options: this.options, port: link.port2 }, [link.port2])
       this.capture.port.postMessage({ type: 'decoder', port: link.port1 }, [link.port1])
       this.capture.port.onmessage = ({ data }) => {
-        if (data.type === 'pcm') this.recording?.push(data.samples)
+        if (data.type === 'pcm') this.heard?.push(data.samples)
         else if (data.type === 'level' && this.active) this.callbacks.onLevel?.(data)
       }
       this.decoder.onmessage = ({ data }) => {
@@ -110,31 +112,10 @@ export class LiveCwReceiver {
     this.gain.gain.setTargetAtTime(on ? volume : 0, t, 0.02)
   }
 
-  startRecording(maxSeconds, onFull) {
-    // A 16-24 kHz sobra para CW y ocupa un tercio, que en un móvil importa.
-    const decimator = new Decimator(this.context.sampleRate, 16000)
-    const chunks = [], limit = maxSeconds * decimator.rate
-    let length = 0
-    this.recording = {
-      push: samples => {
-        if (length >= limit) return
-        const x = decimator.push(samples)
-        chunks.push(x); length += x.length
-        if (length >= limit) onFull?.()
-      },
-      result: () => {
-        const out = new Float32Array(length)
-        let at = 0
-        for (const c of chunks) { out.set(c, at); at += c.length }
-        return { samples: out, sampleRate: decimator.rate }
-      },
-    }
-  }
-  stopRecording() {
-    const r = this.recording?.result() ?? null
-    this.recording = null
-    return r?.samples.length ? r : null
-  }
+  get heardSeconds() { return this.heard?.seconds ?? 0 }
+
+  /** Lo escuchado hasta ahora por el micrófono, o null si aún no hay nada. */
+  heardAudio() { return this.heard?.length ? this.heard.audio() : null }
 
   stopWithReason(reason, abrupt = false) { void this.stop(abrupt).then(() => this.callbacks.onStopped?.(reason)) }
 

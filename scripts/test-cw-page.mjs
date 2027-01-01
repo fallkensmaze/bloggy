@@ -8,6 +8,7 @@ import { JSDOM } from 'jsdom'
 import { createServer } from 'vite'
 import { synthCw } from '../src/utils/cwSignal.js'
 import { createCwSession, decodeWhole } from '../src/utils/cwDecodeSession.js'
+import { HeardAudio } from '../src/utils/cwHeardAudio.js'
 
 const source = async path => (await readFile(new URL(path, import.meta.url), 'utf8')).replace(/^import .*$/gm, '')
 const workletCode = await source('../src/worklets/sstvCapture.worklet.js')
@@ -25,6 +26,27 @@ window.HTMLCanvasElement.prototype.getContext = () => ({
   drawImage() {}, fillRect() {}, beginPath() {}, moveTo() {}, stroke() {}, lineTo(x, y) { assert.ok(Number.isFinite(x) && Number.isFinite(y)); painted.lines++ },
   clearRect() { painted.cleared++ }, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4), h }), putImageData(image) { painted.rows += image.h },
 })
+
+const downloads = []
+window.HTMLAnchorElement.prototype.click = function () { downloads.at(-1).name = this.download }
+URL.createObjectURL = blob => { downloads.push({ blob }); return 'blob:prueba' }
+URL.revokeObjectURL = () => {}
+
+// El audio guardado es lo último que se oyó, en orden y sin pasar del límite.
+{
+  const heard = new HeardAudio(16000, 1), at = k => Math.fround(k / 1e5)
+  const feed = (from, n) => heard.push(Float32Array.from({ length: n }, (_, i) => at(from + i)))
+  assert.equal(heard.audio().samples.length, 0)
+  feed(0, 700); feed(700, 700)
+  assert.deepEqual([heard.audio().samples.length, heard.audio().samples[0], heard.audio().samples[1399]], [1400, 0, at(1399)])
+  for (let k = 1400; k < 70000; k += 700) feed(k, 700)
+  const { samples, sampleRate } = heard.audio()
+  assert.equal(sampleRate, 16000); assert.equal(samples.length, 16000); assert.equal(heard.seconds, 1)
+  assert.ok(samples.every((v, i) => v === at(54000 + i)), 'se conserva justo el último tramo')
+  assert.ok(heard.length < 16000 + 700, 'lo antiguo se descarta')
+  assert.equal(new HeardAudio(48000).sampleRate, 16000); assert.equal(new HeardAudio(44100).sampleRate, 22050)
+  console.log('  ok  el audio escuchado conserva justo los últimos minutos')
+}
 
 const workers = new Set()
 class InlineWorker {
@@ -117,19 +139,34 @@ try {
   console.log('  ok  borrar el texto')
 
   micSamples = synthCw('VVV DE EA7MIC EA7MIC <SK>', { sampleRate: RATE, wpm: 25, tone: 600, snrDb: 10 })
-  await press('Escuchar'); await press('Grabar')
+  await press('Escuchar')
   await until(() => text().includes('DE EA7MIC EA7MIC'), 'micrófono')
   for (const k of ['echoCancellation', 'noiseSuppression', 'autoGainControl']) assert.equal(constraints[k], false)
   assert.ok(gains.every(g => g.gain.value === 0), 'la escucha está cerrada si no se pide')
   assert.ok(painted.lines > 100, 'el osciloscopio recibe puntos')
+  const count = downloads.length
+  await press('Guardar WAV'); assert.ok(!idle(), 'guardar no corta la escucha'); assert.equal(downloads.length, count + 1)
+  const readWav = async ({ blob, name }) => {
+    assert.match(name, /^cw-.*\.wav$/); assert.equal(blob.type, 'audio/wav')
+    const v = new DataView(await blob.arrayBuffer()), samples = new Float32Array((v.byteLength - 44) / 2)
+    for (let i = 0; i < samples.length; i++) samples[i] = v.getInt16(44 + i * 2, true) / 32767
+    return { samples, rate: v.getUint32(24, true) }
+  }
+  const decoded = ({ samples, rate }) => { let out = ''; decodeWhole(samples, rate, d => { if (d.type === 'update') out += d.chars.map(c => c.ch).join('') }); return out }
+  const midway = await readWav(downloads.at(-1))
+  assert.equal(midway.rate, 16000); assert.ok(decoded(midway).includes('EA7MICEA7MIC'), 'el WAV a media escucha contiene lo oído')
   await press('Detener'); await until(idle, 'parar')
   assert.ok(text().includes('<SK>') && $$('.cwd-prosign').some(e => e.textContent === '<SK>'), text())
   assert.ok(micTracks.every(t => t.readyState === 'ended')); assert.equal(contexts, 0); assert.equal(workers.size, 0)
   console.log('  ok  micrófono simulado: sin procesado, copia en directo y libera todo al parar')
 
-  await until(() => window.document.body.textContent.includes('Grabación de las'), 'grabación')
+  await until(() => window.document.body.textContent.includes('Escuchado a las'), 'audio escuchado')
+  await press('Guardar WAV')
+  const whole = await readWav(downloads.at(-1))
+  assert.ok(Math.abs(whole.samples.length / 16000 - micSamples.length / RATE) < 0.01, 'el WAV final dura lo que se ha escuchado, sin perder el final')
+  console.log('  ok  Guardar WAV descarga lo escuchado, durante la escucha y al parar')
   await press('Decodificar entero'); await until(() => idle() && text().includes('EA7MIC'), 'decodificar la grabación')
-  console.log('  ok  la grabación se puede volver a decodificar')
+  console.log('  ok  lo escuchado se puede volver a decodificar')
 
   check('Oír con filtro').click()
   await press('Reproducir y decodificar')
@@ -182,7 +219,7 @@ try {
   await wait(); type('720'); await wait(); assert.equal(saved(), 720, 'vale sin salir del campo')
   for (const wrong of ['', '9000']) { type(wrong); await wait(); assert.equal(saved(), 720); tone().focus(); tone().blur(); await wait(); assert.equal(tone().value, '720', `«${wrong}» se queda escrito`) }
   console.log('  ok  el campo de tono aplica lo válido y descarta lo demás')
-  console.log('\nPágina CW: 12 comprobaciones superadas (jsdom, sin audio ni navegador reales)')
+  console.log('\nPágina CW: 14 comprobaciones superadas (jsdom, sin audio ni navegador reales)')
 } finally {
   root?.unmount(); await server.close()
 }

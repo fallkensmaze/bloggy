@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LiveCwReceiver, decodeClip, readAudioFile } from '../utils/cwBrowser'
+import { HEARD_MAX_SECONDS } from '../utils/cwHeardAudio'
 import { CW_MAX_WPM, CW_MIN_WPM, SNR_REF_HZ, UNKNOWN_CHAR, charsToText, glyph, settleSpaces } from '../utils/cwDecoder'
 import { VIEW_MAX_HZ, VIEW_MIN_HZ } from '../utils/cwDecodeSession'
 import { cwDuration, synthCw } from '../utils/cwSignal'
@@ -10,7 +11,6 @@ import { readJson, writeValue } from '../utils/localSettings'
 import '../styles/cw-decoder.css'
 
 const SETTINGS_KEY = 'cw_decoder_settings_v1'
-const MAX_RECORD_SECONDS = 600
 const MAX_CHARS = 12000
 const DOUBT = 0.4
 const SCOPE_SECONDS = 6
@@ -52,6 +52,7 @@ function download(name, data, type) {
   a.href = url; a.download = name; a.click()
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')
 
 async function copyText(text) {
@@ -102,7 +103,7 @@ export default function CwDecoderPage() {
   const [status, setStatus] = useState(null); const [level, setLevel] = useState(null)
   const [clip, setClip] = useState(null)        // { samples, sampleRate, label }
   const [progress, setProgress] = useState(0)
-  const [recording, setRecording] = useState(false); const [recSeconds, setRecSeconds] = useState(0)
+  const [heardSeconds, setHeardSeconds] = useState(0)
   const [devices, setDevices] = useState([]); const [capture, setCapture] = useState(null)
   const [error, setError] = useState(''); const [notice, setNotice] = useState('')
   const live = useRef(null); const job = useRef(null); const mounted = useRef(true)
@@ -196,7 +197,7 @@ export default function CwDecoderPage() {
   // ── Fuentes ───────────────────────────────────────────────────────────────
   // Lo nuevo empieza palabra: no se pega a lo que ya hubiera escrito.
   function fresh(clear) {
-    setError(''); setNotice(''); setTail([]); setStatus(null); setLevel(null)
+    setError(''); setNotice(''); setTail([]); setStatus(null); setLevel(null); setHeardSeconds(0)
     points.current = []; joinNext.current = true
     if (clear) setChars([])
     waterfall.current?.getContext('2d').clearRect(0, 0, waterfall.current.width, waterfall.current.height)
@@ -212,11 +213,11 @@ export default function CwDecoderPage() {
       source, deviceId: s.deviceId, options: decoderOptions(s),
       monitor: { on: s.monitor, tone: s.tone, width: s.width, volume: s.volume },
     }, {
-      onUpdate: data => { if (mine()) onUpdate(data) },
+      onUpdate: data => { if (mine()) { onUpdate(data); setHeardSeconds(Math.floor(session.heardSeconds)) } },
       onLevel: data => { if (mine()) setLevel(data) },
       onStarted: data => { if (mine()) setCapture(data) },
       onDeviceMissing: () => { if (mine()) { change({ deviceId: '' }); setNotice('El micrófono guardado ya no está: se usa la entrada predeterminada.') } },
-      onStopped: reason => { if (mine()) { closeRecording(session); live.current = null; setMode('idle'); setNotice(reason) } },
+      onStopped: reason => { if (mine()) { keepHeard(session); live.current = null; setMode('idle'); setNotice(reason) } },
     })
     live.current = session
     try {
@@ -235,7 +236,7 @@ export default function CwDecoderPage() {
     const session = live.current
     await session?.stop()
     if (!mounted.current || live.current !== session) return
-    closeRecording(session)
+    keepHeard(session)
     live.current = null; setMode('idle')
   }
 
@@ -270,22 +271,17 @@ export default function CwDecoderPage() {
     }
   }
 
-  // ── Grabación ─────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!recording) return
-    const t0 = Date.now(), id = setInterval(() => setRecSeconds((Date.now() - t0) / 1000), 500)
-    return () => clearInterval(id)
-  }, [recording])
-  function closeRecording(session = live.current) {
-    if (!session?.recording) return
-    const audio = session.stopRecording()
-    setRecording(false); setRecSeconds(0)
-    if (audio) setClip({ ...audio, label: `Grabación de las ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` })
+  // ── Audio escuchado ───────────────────────────────────────────────────────
+  function heardClip(session) {
+    const audio = session?.heardAudio()
+    return audio && { ...audio, label: `Escuchado a las ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` }
   }
-  function toggleRecording() {
-    if (recording) { closeRecording(); return }
-    live.current?.startRecording(MAX_RECORD_SECONDS, () => { closeRecording(); setNotice(`La grabación se ha parado al llegar a ${MAX_RECORD_SECONDS / 60} minutos.`) })
-    setRecSeconds(0); setRecording(true)
+  // Al parar, lo escuchado queda cargado. Un toque accidental no pisa lo que hubiera.
+  function keepHeard(session) {
+    if (session?.heardSeconds >= 1) setClip(heardClip(session))
+  }
+  function saveWav(audio) {
+    if (audio) download(`cw-${stamp()}.wav`, encodeWav(audio.samples, audio.sampleRate), 'audio/wav')
   }
 
   // ── Señal de prueba ───────────────────────────────────────────────────────
@@ -322,11 +318,12 @@ export default function CwDecoderPage() {
           : <button type="button" className="cwd-primary" onClick={() => listen('mic')}><i className="bi bi-mic" /> Escuchar</button>}
         <label className={`cwd-file ${running ? 'cwd-off' : ''}`}><i className="bi bi-file-earmark-music" /> Abrir audio…
           <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.opus,.webm,.aac,.flac" disabled={running} onChange={openFile} /></label>
-        <button type="button" disabled={!listening} className={recording ? 'cwd-stop' : ''} onClick={toggleRecording}>
-          <i className="bi bi-record-circle" /> {recording ? `Parar grabación · ${Math.floor(recSeconds)} s` : 'Grabar'}</button>
+        <button type="button" disabled={mode === 'mic' ? !heardSeconds : !clip} onClick={() => saveWav(mode === 'mic' ? heardClip(live.current) : clip)}>
+          <i className="bi bi-download" /> Guardar WAV{mode === 'mic' && heardSeconds > 0 ? ` · ${clock(heardSeconds)}` : ''}</button>
         <span className="cwd-state"><span className={`cwd-dot ${status?.locked && running ? 'cwd-rx' : running ? 'cwd-on' : ''}`} /><span aria-live="polite">{state}</span></span>
       </div>
       {mode === 'mic' && <div className="cwd-meter" title="Nivel de entrada"><div style={{ width: `${meter}%` }} className={level?.clipping ? 'cwd-clip' : ''} /></div>}
+      {mode === 'mic' && <p className="cwd-hint">«Guardar WAV» descarga lo escuchado sin dejar de escuchar{heardSeconds >= HEARD_MAX_SECONDS ? `: solo los últimos ${HEARD_MAX_SECONDS / 60} minutos` : ` (como mucho, los últimos ${HEARD_MAX_SECONDS / 60} minutos)`}.</p>}
       {mode === 'mic' && level?.clipping && <p className="cwd-hint">La entrada satura: baja el volumen del receptor.</p>}
       {processed && listening && <p className="cwd-hint">El sistema está procesando el micrófono (supresión de ruido o ganancia automática) y puede comerse los tonos.</p>}
 
@@ -384,7 +381,7 @@ export default function CwDecoderPage() {
       <div className="cwd-actions">
         <button type="button" disabled={running} onClick={() => decodeWhole(clip)}><i className="bi bi-lightning" /> Decodificar entero</button>
         <button type="button" disabled={running} onClick={() => listen(clip)}><i className="bi bi-play" /> Reproducir y decodificar</button>
-        <button type="button" onClick={() => download(`cw-${stamp()}.wav`, encodeWav(clip.samples, clip.sampleRate), 'audio/wav')}><i className="bi bi-download" /> Guardar WAV</button>
+        <button type="button" onClick={() => saveWav(clip)}><i className="bi bi-download" /> Guardar WAV</button>
       </div>
       <p className="cwd-hint">Los ajustes de arriba valen también aquí: cámbialos y vuelve a decodificar. Para oírlo mientras se reproduce, activa «Oír con filtro pasabanda».</p>
     </section>}

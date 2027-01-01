@@ -78,14 +78,16 @@ async function run() {
     const out = micContext.createMediaStreamDestination(); source.connect(out); source.start(); stream = out.stream
     return stream
   }
-  await click('Escuchar'); await click('Grabar')
+  await click('Escuchar')
   await until(() => text().includes('DE EA7MIC EA7MIC'), 'micrófono simulado', 25000)
+  const before = saved.length
+  await click('Guardar WAV'); assert(saved.length === before + 1 && saved.at(-1).size > 100000, 'WAV de lo escuchado'); assert(!idle(), 'guardar no corta la escucha')
   await click('Detener'); await until(idle, 'parar')
   assert(stream.getTracks().every(t => t.readyState === 'ended'), 'el micrófono sigue abierto')
   await micContext.close()
-  await until(() => document.body.textContent.includes('Grabación de las'), 'la grabación queda cargada')
+  await until(() => document.body.textContent.includes('Escuchado a las'), 'lo escuchado queda cargado')
   await click('Decodificar entero'); await until(() => idle() && text().includes('EA7MIC'), 'decodificar la grabación')
-  done.push('micrófono simulado y grabación')
+  done.push('micrófono simulado y WAV de lo escuchado')
 
   assert(document.documentElement.scrollWidth <= window.innerWidth, `se desborda a lo ancho: ${document.documentElement.scrollWidth} > ${window.innerWidth}`)
   for (const b of document.querySelectorAll('.cwd-page button')) assert(b.getBoundingClientRect().height >= 38, `botón pequeño: ${b.textContent}`)
