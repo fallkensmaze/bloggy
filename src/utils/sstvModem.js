@@ -251,6 +251,10 @@ const MIN_LEAD_BLOCKS = 72 // allow truncated leaders (>=144 ms) when Bluetooth/
 const MAX_WIDTH = 640
 const SYNC_SHARE = 0.2 // least share of the power in the 1200 Hz band for a sync reading
 const SNR_LOST = -10
+const WEAK_SNR = 13 // below this the line sync is looked for over several lines
+const RIDGE_SNR = 16 // below this the picture comes from trackRidge()
+const CLEAN_SNR = 28 // below this (and above RIDGE_SNR) from cleanLine(); above, from the plain discriminator
+const FIT_TOL_MS = 3 // a sync pulse further than this from the line the others agree on is left out
 const RIDGE_BINS = 41 // 1900 +- 500 Hz in 25 Hz steps
 const RIDGE_STEP = 0.15 // log-likelihood cost of moving one bin in 1 ms
 const RIDGE_CAP = 3 // cost of any larger jump (an edge in the picture)
@@ -322,11 +326,16 @@ export class SstvReceiver {
     this._lowR = new Float64Array(this.lowTaps * 2); this._lowI = new Float64Array(this.lowTaps * 2)
 
     // On-demand ridge tracker (see trackRidge), used instead of the plain
-    // discriminator below 13 dB. Works on a decimated baseband around 1900 Hz.
+    // discriminator below RIDGE_SNR. Works on a decimated baseband around 1900 Hz.
     this.rdD = Math.max(1, Math.floor(sampleRate / 8000)); this.rdRate = sampleRate / this.rdD
     this.hrd = sstvLowpass(sampleRate, 600, 5); this.rdHalf = (this.hrd.length - 1) >> 1
     this.hres = sstvLowpass(this.rdRate, 300, 2)
     this.ridge = null
+
+    // On-demand picture filter for fair signals (see cleanLine).
+    this.clD = Math.max(1, Math.floor(sampleRate / 12000)); this.clRate = sampleRate / this.clD
+    this.clWide = sstvLowpass(sampleRate, 1300, 2.5); this.clSmooth = sstvLowpass(this.clRate, 500, 2.5)
+    this.clBand = null; this.clBandHz = 0; this.clean = null
 
     this._hdrR = new Float64Array(this.taps * 2); this._hdrI = new Float64Array(this.taps * 2)
 
@@ -361,9 +370,9 @@ export class SstvReceiver {
 
     this.state = 'idle'; this.lineIndex = 0; this.scanLineIndex = 0; this.mode = null; this.image = null
     this.offset = 0; this.gain = 1
-    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrSeen = 0; this.snrN = 0; this.window = 0.5
-    this.histX = new Float64Array(16); this.histY = new Float64Array(16); this.histN = 0; this.histAt = 0
-    this.reAnchor = null; this.weakLeader = false
+    this.m2 = 0; this.m4 = 0; this.syncM4 = 0; this.snrSum = 0; this.snrSeen = 0; this.snrN = 0; this.window = 0.5
+    this.histX = new Float64Array(16); this.histY = new Float64Array(16); this.fitUse = new Uint8Array(16); this.histN = 0; this.histAt = 0
+    this.reAnchor = null; this.firstStart = null; this.weakLeader = false
 
     this.yRows = [new Float32Array(MAX_WIDTH), new Float32Array(MAX_WIDTH)]
     this.ry = new Float32Array(MAX_WIDTH).fill(128)
@@ -433,9 +442,17 @@ export class SstvReceiver {
 
   get snrDb() {
     if (this.state !== 'image' || !(this.m2 > 0)) return null
-    const S = Math.sqrt(Math.max(0, 2 * this.m2 * this.m2 - this.m4)), N = this.m2 - S
-    return 10 * Math.log10(Math.max(1e-3, S / Math.max(N, this.m2 * 1e-4)) * this.snrScale)
+    return this.momentSnr(this.m2, this.m4)
   }
+
+  momentSnr(m2, m4) {
+    const S = Math.sqrt(Math.max(0, 2 * m2 * m2 - m4)), N = m2 - S
+    return 10 * Math.log10(Math.max(1e-3, S / Math.max(N, m2 * 1e-4)) * this.snrScale)
+  }
+
+  // A line full of fine detail has no steady stretch and reads 17 dB on a perfect
+  // signal. The sync pulse is always a plain tone: when it is clean, so is the line.
+  get cleanSync() { return this.syncM4 > 0 && this.momentSnr(1, this.syncM4) >= CLEAN_SNR }
 
   // For display: null when the moment estimate has collapsed, which happens with
   // hum or a voice as strong as the tone and says nothing about the picture.
@@ -616,9 +633,90 @@ export class SstvReceiver {
     this.ridge.base = base; this.ridge.n = n
   }
 
+  // Picture of a fair signal (16-28 dB). Nothing is lost there, but the plain
+  // discriminator takes in everything from 700 to 2700 Hz and whatever else is in
+  // the room beats with the tone: hum and voices below 800 Hz and, above all, the
+  // tail of each sync pulse, 12-25 dB down through the line, which drew curved
+  // fringes over flat areas in a real PD 90 reception.
+  //  1. Baseband around 1900 Hz, +-1300 Hz.
+  //  2. What remains at 1200 Hz between sync pulses is measured over +-10 ms and
+  //     subtracted (the picture starts at 1500 Hz).
+  //  3. A narrower filter that moves with the tone (its own frequency, smoothed),
+  //     as wide as the pixels of the mode need.
+  // Leaves the same kind of prefix sums as trackRidge(), for ridgeMean().
+  cleanLine(from, to, pixelMs) {
+    const { raw, mask, clD: D, clRate: fs, clWide: h, clSmooth, sampleRate: sr } = this, TAU = 2 * Math.PI
+    const bandHz = clamp(600 * Math.sqrt(0.5 / pixelMs), 600, 950)
+    if (this.clBandHz !== bandHz) { this.clBand = sstvLowpass(fs, bandHz, 2100 / bandHz); this.clBandHz = bandHz }
+    const H = (h.length - 1) >> 1, pad = Math.ceil(0.012 * sr), n = Math.ceil((to - from + 2 * pad) / D), base = Math.floor(from) - pad
+    const len = (n - 1) * D + 2 * H + 1, s0 = base - H
+    if (!this.clean || this.clean.re.length < n) {
+      const a = () => new Float64Array(n + 16)
+      this.clean = { re: a(), im: a(), xr: a(), xi: a(), hz: a(), path: a(), num: a(), den: a(), gap: new Uint8Array(n + 16), mr: new Float64Array(len + 64), mi: new Float64Array(len + 64) }
+    }
+    const { re, im, xr, xi, hz, path, num, den, gap, mr, mi } = this.clean
+    const w = TAU * (1900 + this.offset) / sr, rc = Math.cos(w), rs = Math.sin(w)
+    let oc = 1, os = 0
+    for (let i = 0; i < len; i++) {
+      const at = s0 + i, v = at >= 0 && at < this.n - this.hpfDelay ? raw[at & mask] : 0
+      mr[i] = v * oc; mi[i] = -v * os
+      const c = oc * rc - os * rs; os = os * rc + oc * rs; oc = c
+      if ((i & 255) === 255) { const g = 1 / Math.hypot(oc, os); oc *= g; os *= g }
+    }
+    for (let k = 0; k < n; k++) {
+      const a = k * D, b = a + 2 * H
+      let x = h[H] * mr[a + H], y = h[H] * mi[a + H]
+      for (let j = 0; j < H; j++) { x += h[j] * (mr[a + j] + mr[b - j]); y += h[j] * (mi[a + j] + mi[b - j]) }
+      re[k] = x; im[k] = y
+    }
+
+    // 2. Residual 1200 Hz tone, never averaged across a sync pulse.
+    const S = this.mode.syncMs * MS * sr, syncAt = from + (this.mode.syncOffsetMs || 0) * MS * sr, guard = 1.5 * MS * sr
+    gap.fill(0, 0, n)
+    for (let q = -1; q <= 1; q++) {
+      const a = syncAt + q * (to - from) - guard - base
+      for (let k = Math.max(0, Math.ceil(a / D)), e = Math.min(n, (a + S + 2 * guard) / D); k < e; k++) gap[k] = 1
+    }
+    const hw = Math.round(0.01 * fs), wt = TAU * 700 / fs
+    if (!this.clWin) this.clWin = Float64Array.from({ length: hw + 1 }, (_, j) => 0.5 + 0.5 * Math.cos(Math.PI * j / (hw + 1)))
+    const win = this.clWin
+    for (let k = 0; k < n; k++) { const c = Math.cos(wt * k), d = Math.sin(wt * k); xr[k] = re[k] * c - im[k] * d; xi[k] = im[k] * c + re[k] * d }
+    for (let k = 0; k < n; k++) {
+      if (gap[k]) continue
+      let x = xr[k], y = xi[k], sum = 1
+      for (let j = 1; j <= hw && k - j >= 0 && !gap[k - j]; j++) { x += win[j] * xr[k - j]; y += win[j] * xi[k - j]; sum += win[j] }
+      for (let j = 1; j <= hw && k + j < n && !gap[k + j]; j++) { x += win[j] * xr[k + j]; y += win[j] * xi[k + j]; sum += win[j] }
+      const c = Math.cos(wt * k), d = Math.sin(wt * k)
+      re[k] -= (x * c + y * d) / sum; im[k] -= (y * c - x * d) / sum
+    }
+
+    // 3. Smoothed frequency, then FM of what is left within the moving filter.
+    hz[0] = 0
+    for (let k = 1; k < n; k++) hz[k] = clamp(Math.atan2(im[k] * re[k - 1] - re[k] * im[k - 1], re[k] * re[k - 1] + im[k] * im[k - 1]) * fs / TAU, -800, 500)
+    const smooth = clSmooth, qs = smooth.length >> 1
+    let ph = 0
+    for (let k = 0; k < n; k++) {
+      let x = 0
+      for (let j = 0; j < smooth.length; j++) x += smooth[j] * hz[clamp(k + j - qs, 0, n - 1)]
+      path[k] = x; ph += TAU * x / fs
+      const c = Math.cos(ph), d = Math.sin(ph)
+      xr[k] = re[k] * c + im[k] * d; xi[k] = im[k] * c - re[k] * d
+    }
+    const band = this.clBand, qb = band.length >> 1
+    let pr = 0, pi = 0; num[0] = den[0] = 0
+    for (let k = 0; k < n; k++) {
+      let x = 0, y = 0
+      for (let j = Math.max(0, qb - k), e = Math.min(band.length, n + qb - k); j < e; j++) { x += band[j] * xr[k + j - qb]; y += band[j] * xi[k + j - qb] }
+      const p = x * x + y * y + 1e-20
+      num[k + 1] = num[k] + p * (path[k] + Math.atan2(y * pr - x * pi, x * pr + y * pi) * fs / TAU); den[k + 1] = den[k] + p
+      pr = x; pi = y
+    }
+    this.clean.base = base; this.clean.n = n
+  }
+
   // Power-weighted mean frequency over samples [a, b), as sent (offset removed).
-  ridgeMean(a, b) {
-    const { num, den, base, n } = this.ridge, D = this.rdD
+  ridgeMean(a, b, track = this.ridge, D = this.rdD) {
+    const { num, den, base, n } = track
     const u = clamp((a - base) / D + 0.5, 0, n - 1), v = clamp((b - base) / D + 0.5, u + 1e-3, n)
     const at = (arr, x) => { const i = Math.min(n - 1, Math.floor(x)); return arr[i] + (x - i) * (arr[i + 1] - arr[i]) }
     return 1900 + (at(num, v) - at(num, u)) / (at(den, v) - at(den, u))
@@ -770,11 +868,13 @@ export class SstvReceiver {
     // Snap lineStart when >= 2 of the first 3 sync edges agree within 1.5 ms.
     const S = mode.syncMs * MS * sr, P = mode.lineMs * MS * sr, syncOff = (mode.syncOffsetMs || 0) * MS * sr
     const offsets = []
+    let ownPulse = false, ownStart = null // does line 0 have its own pulse, right after the header?
     for (let i = 0; i < 3; i++) {
       const expSync = lineStart + i * P + syncOff
       if (expSync + S + 20 * MS * sr > this.avail) break
       const edge = this.findEdge(expSync + S - 18 * MS * sr, expSync + S + 18 * MS * sr, S, i === 0 && mode.preSyncMs === 0 && syncOff === 0)
       if (edge !== null) offsets.push(edge - S - expSync)
+      if (edge !== null && i === 0 && Math.abs(edge - S - expSync) <= 6 * MS * sr) ownPulse = true
     }
     offsets.sort((a, b) => a - b)
     if (offsets.length >= 2 && (offsets[offsets.length - 1] - offsets[0] <= 2 * MS * sr ||
@@ -796,9 +896,14 @@ export class SstvReceiver {
         }
         if (n && s / n > top) { top = s / n; shift = d }
       }
+      // Others do send it but cut line 0 short (22 ms in a real PD 90 reception):
+      // line 0 is then drawn from the header and its pulse, which says nothing
+      // about the rest, is kept out of the line fit.
+      if (ownPulse && Math.abs(shift) > 6 * MS * sr) ownStart = lineStart
       lineStart += shift
     }
     this.startImage(mode, lineStart, 0.5)
+    this.firstStart = ownStart
     return true
   }
 
@@ -1049,12 +1154,12 @@ export class SstvReceiver {
 
   startImage(mode, lineStart, parityPrior = 0) {
     this.mode = mode; this.state = 'image'; this.lineIndex = 0; this.scanLineIndex = 0
-    this.expected = lineStart; this.misses = 0; this.histN = 0; this.histAt = 0; this.reAnchor = null
+    this.expected = lineStart; this.misses = 0; this.histN = 0; this.histAt = 0; this.reAnchor = null; this.firstStart = null
     let p = 0
     const i0 = Math.max(0, Math.ceil(lineStart - 0.3 * this.sampleRate)), i1 = Math.max(i0 + 1, Math.ceil(lineStart))
     for (let i = i0; i < i1; i++) p += this.rawPow[i & this.mask]
     this.refPow = Math.max(1e-9, p / (i1 - i0))
-    this.m2 = 0; this.m4 = 0; this.snrSum = 0; this.snrSeen = 0; this.snrN = 0; this.window = 0.5
+    this.m2 = 0; this.m4 = 0; this.syncM4 = 0; this.snrSum = 0; this.snrSeen = 0; this.snrN = 0; this.window = 0.5
     this.image = new Uint8ClampedArray(mode.width * mode.height * 4)
     for (let i = 3; i < this.image.length; i += 4) this.image[i] = 255
     this.ry.fill(128); this.by.fill(128)
@@ -1070,20 +1175,43 @@ export class SstvReceiver {
     this.blindNextAt = Math.max(this.blindNextAt, Math.round(at + 2.5 * this.sampleRate))
   }
 
+  // Line start against line number over the last sync pulses. One wrong pulse
+  // (an echo, a shape in the picture, a first line of another length) would bend
+  // the next sixteen lines, so the pulses are first put to a vote: of the lines
+  // through each pulse at the nominal period and through each pair of them, the
+  // one most pulses agree with decides which ones enter the least squares.
   fit() {
     const nominal = this.mode.lineMs * MS * this.sampleRate * (1 + this.manualSlantPpm * 1e-6)
-    const n = this.histN
-    if (n < 4) return null
-    let mx = 0, my = 0
-    for (let i = 0; i < n; i++) { mx += this.histX[i]; my += this.histY[i] }
+    const { histN: N, histX: X, histY: Y, fitUse: use } = this
+    if (N < 4) return null
+    const tol = FIT_TOL_MS * MS * this.sampleRate
+    let top = -Infinity, va = 0, vb = nominal
+    const vote = (i, b) => {
+      let sc = -Math.abs(b / nominal - 1) * 100 // prefer the nominal period when undecided
+      for (let k = 0; k < N; k++) sc += Math.max(0, 1 - Math.abs(Y[k] - Y[i] - b * (X[k] - X[i])) / tol)
+      if (sc > top) { top = sc; va = Y[i] - b * X[i]; vb = b }
+    }
+    for (let i = 0; i < N; i++) {
+      vote(i, nominal)
+      if (!this.lockSlant) for (let j = 0; j < i; j++) {
+        const b = (Y[i] - Y[j]) / (X[i] - X[j])
+        if (Math.abs(b / nominal - 1) <= 0.02) vote(i, b)
+      }
+    }
+    let n = 0, mx = 0, my = 0, x0 = Infinity, x1 = -Infinity
+    for (let i = 0; i < N; i++) {
+      use[i] = Math.abs(Y[i] - va - vb * X[i]) <= tol ? 1 : 0
+      if (use[i]) { n++; mx += X[i]; my += Y[i]; x0 = Math.min(x0, X[i]); x1 = Math.max(x1, X[i]) }
+    }
     mx /= n; my /= n
     if (this.lockSlant) return { a: my - nominal * mx, b: nominal }
+    if (n < 3) return null
     let sxy = 0, sxx = 0
-    for (let i = 0; i < n; i++) { const dx = this.histX[i] - mx; sxy += dx * (this.histY[i] - my); sxx += dx * dx }
+    for (let i = 0; i < N; i++) if (use[i]) { const dx = X[i] - mx; sxy += dx * (Y[i] - my); sxx += dx * dx }
     let ss = 0
-    for (let i = 0; i < n; i++) { const r = this.histY[i] - my - sxy / sxx * (this.histX[i] - mx); ss += r * r }
+    for (let i = 0; i < N; i++) if (use[i]) { const r = Y[i] - my - sxy / sxx * (X[i] - mx); ss += r * r }
     const lam = Math.min(20, ss / Math.max(1, n - 2) / (5e-4 * nominal) ** 2)
-    const slope = n < 8 && this.histX[(this.histAt + 15) & 15] - this.histX[(this.histAt + 16 - n) & 15] > 2 * n ? nominal : (sxy + lam * nominal) / (sxx + lam)
+    const slope = n < 8 && x1 - x0 > 2 * n ? nominal : (sxy + lam * nominal) / (sxx + lam)
     if (Math.abs(slope / nominal - 1) > 0.02) return null
     return { a: my - slope * mx, b: slope }
   }
@@ -1190,13 +1318,14 @@ export class SstvReceiver {
     const winMs = pred === null ? 16 : this.misses >= 4 ? 12 : 1.5
     const center = pred === null ? e + syncOff + S : pred
     const first = lineIdx === 0 && (mode.preSyncMs || 0) === 0 && syncOff === 0
-    const snrNow = this.snrN ? this.snrDb : null, weak = this.snrN > 3 ? snrNow !== null && snrNow < 13 : this.weakLeader
+    const snrNow = this.snrN ? this.snrDb : null, weak = this.snrN > 3 ? snrNow !== null && snrNow < WEAK_SNR : this.weakLeader
+    const ownFirst = lineIdx === 0 && this.firstStart !== null
     let edge = null, at = center, reach = winMs
     if (weak && !this.lockSlant && lineIdx > 0 && (pred === null || this.misses >= 1)) {
       const comb = this.findCombEdge(center, fit ? fit.b : nominal, S, pred === null ? 8 : 3)
       if (comb !== null) { at = comb; reach = 1.5; edge = comb }
     }
-    const fine = this.lockSlant || (weak && first) ? null : this.findEdge(at - reach * MS * sr, at + reach * MS * sr, S, first)
+    const fine = this.lockSlant || ownFirst || (weak && first) ? null : this.findEdge(at - reach * MS * sr, at + reach * MS * sr, S, first)
     if (fine !== null) edge = fine
 
     let found = edge
@@ -1227,7 +1356,7 @@ export class SstvReceiver {
       } else this.reAnchor = null
     }
 
-    if (start === null && !this.lockSlant) {
+    if (start === null && !this.lockSlant && !ownFirst) {
       if (++this.misses > 12 && this.linePower(e, nominal) < 0.04 * this.refPow) {
         this.events.push({ type: 'lost', mode: mode.id, lines: this.lineIndex }); this.endImage(false, e); return true
       }
@@ -1243,8 +1372,8 @@ export class SstvReceiver {
     const period = fit ? fit.b : nominal
     this.measureSnr(lineStart, period)
     const ms = MS * sr * period / baseNominal
-    const shiftedStart = lineStart + this.manualPhaseMs * ms
-    this.lineFrom = shiftedStart; this.lineTo = shiftedStart + period; this.ridgeLine = -1
+    const shiftedStart = (ownFirst ? this.firstStart : lineStart) + this.manualPhaseMs * ms
+    this.lineFrom = shiftedStart; this.lineTo = shiftedStart + period; this.ridgeLine = this.cleanAt = -1
 
     if (mode.family === 'robot36') this.robot36Line(shiftedStart, ms)
     else if (mode.family === 'robot72') this.robot72Line(shiftedStart, ms)
@@ -1294,6 +1423,10 @@ export class SstvReceiver {
     }
     const a = this.m2 > 0 ? 0.3 : 1
     if (m2 > 0) { const k = 1 / m2; this.m2 += a * (1 - this.m2); this.m4 += a * (m4 * k * k - this.m4) }
+    const cut = 1.2 * MS * sr, s0 = Math.ceil(t + (this.mode.syncOffsetMs || 0) * MS * sr + cut), s1 = s0 + Math.floor(this.mode.syncMs * MS * sr - 2 * cut)
+    let p2 = 0, p4 = 0
+    for (let i = s0; i < s1; i++) { const p = pow[i & mask]; p2 += p; p4 += p * p }
+    if (p2 > 0) { const v = p4 * (s1 - s0) / (p2 * p2); this.syncM4 += (this.syncM4 > 0 ? 0.3 : 1) * (v - this.syncM4) }
     const snr = this.snrDb; if (snr === null) return
     this.snrN++; if (snr > SNR_LOST) { this.snrSum += snr; this.snrSeen++ }
     this.window = pixelWindow(snr)
@@ -1302,11 +1435,18 @@ export class SstvReceiver {
   scanLine(t, dur, n, out, scale, winOverride = this.window, forceWeak = false) {
     const w = dur / n, m = (1 - winOverride) / 2, lastSnr = this.snrN ? this.snrDb : 20
     // A weak leader asks for the tracker until the picture has an SNR of its own.
-    const weak = forceWeak || (lastSnr !== null && lastSnr < 13) || (this.weakLeader && !(this.snrN > 3))
+    const weak = forceWeak || (lastSnr !== null && lastSnr < (this.cleanSync ? WEAK_SNR : RIDGE_SNR)) || (this.weakLeader && !(this.snrN > 3))
     if (weak) {
       if (this.ridgeLine !== this.scanLineIndex) { this.trackRidge(this.lineFrom, this.lineTo); this.ridgeLine = this.scanLineIndex }
       const half = Math.max(0.75, 0.5 * winOverride) * w
       for (let k = 0; k < n; k++) { const c = t + (k + 0.5) * w; out[k] = clamp((this.ridgeMean(c - half, c + half) - 1500) / 800, 0, 1) * scale }
+      return
+    }
+    if (lastSnr !== null && lastSnr < CLEAN_SNR && !this.cleanSync && this.gain === 1) {
+      // Luma (or green) is always scanned first, so the filter fits the finest pixels.
+      if (this.cleanAt !== this.scanLineIndex) { this.cleanLine(this.lineFrom, this.lineTo, dur / n / (MS * this.sampleRate)); this.cleanAt = this.scanLineIndex }
+      const half = 0.35 * w
+      for (let k = 0; k < n; k++) { const c = t + (k + 0.5) * w; out[k] = clamp((this.ridgeMean(c - half, c + half, this.clean, this.clD) - 1500) / 800, 0, 1) * scale }
       return
     }
     for (let k = 0; k < n; k++) {

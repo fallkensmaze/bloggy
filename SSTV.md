@@ -89,7 +89,12 @@ la decodificación de archivos, el rescate post-recepción y las pruebas de Node
      y cualquier zona clara parecía una sincronía.
    - Si los primeros flancos no concuerdan, busca con `syncContrast` los pulsos
      de las líneas 1 y 2 hasta un pulso entero antes: hay emisores que omiten el
-     primer pulso de sincronía y adelantan así toda la imagen.
+     primer pulso de sincronía y adelantan así toda la imagen. Otros lo envían
+     pero acortan la línea 0 (22 ms en una recepción PD 90 real): esa línea se
+     dibuja desde la cabecera y su pulso no entra en el ajuste de las demás.
+   - `fit` somete los últimos 16 pulsos a una votación antes de los mínimos
+     cuadrados y deja fuera los que se apartan más de 3 ms de la recta que apoya
+     la mayoría. Un solo pulso malo torcía las 16 líneas siguientes.
    - Con señal débil y sin enganche firme, `findCombEdge` desliza juntas las
      últimas líneas (hasta 6). Un reenganche se acepta solo si los pulsos
      destacan más en el sitio nuevo que en el previsto.
@@ -104,7 +109,7 @@ la decodificación de archivos, el rescate post-recepción y las pruebas de Node
 5. **Estimación robusta de píxeles, SNR y croma.**
    - `robustMean`: mediana exacta + recorte `±2,2·IQR` ignorando muestras
      mudas (`f = 0`), inmune al sesgo asimétrico del batido de 2.º armónico.
-   - Con `SNR < 13 dB` (o croma `< 15 dB`) los píxeles salen del **seguidor de
+   - Con `SNR < 16 dB` los píxeles salen del **seguidor de
      cresta** (`trackRidge`), que mira la línea entera antes de decidir: banda
      base a 1900 Hz con FIR de 5 ms (1300–2500 Hz) tomada **antes del AGC**,
      espectros de 4 ms cada 1 ms en pasos de 25 Hz con +6 dB de negro a blanco,
@@ -112,6 +117,16 @@ la decodificación de archivos, el rescate post-recepción y las pruebas de Node
      ±300 Hz de ese camino, promediado por potencia (`ridgeMean`). El
      discriminador simple seguía en cada instante lo más fuerte: cuando el
      blanco llega débil (altavoz pequeño y sala) saltaba al eco y pintaba negro.
+   - Entre 16 y 28 dB los dibuja `cleanLine`. El discriminador simple admite todo
+     lo que hay entre 700 y 2700 Hz, y el zumbido, las voces y sobre todo la cola
+     que deja en la sala cada pulso de 1200 Hz baten con el tono y pintan franjas
+     finas en las zonas lisas. Mide y resta el resto a 1200 Hz entre pulsos
+     (±10 ms, nunca a través de uno) y demodula con un filtro más estrecho que
+     sigue al tono (±600 Hz en PD 90, hasta ±950 Hz con píxeles más cortos). Por
+     encima de 28 dB sigue el discriminador simple, el más nítido. Una línea llena
+     de detalle fino se mide como 17 dB aunque la señal sea perfecta: si el pulso de
+     sincronía, que siempre es un tono puro, está limpio (`cleanSync`), tampoco se
+     usa `cleanLine`.
    - `measureSnr` se colapsa con un zumbido tan fuerte como el tono. Por debajo
      de −10 dB no se muestra (`shownSnrDb`, `end.snrDb = null`): no dice nada de
      la imagen.
@@ -183,6 +198,13 @@ alrededor de 1200 Hz): luma 20,4 → 11,5 (PD 90), 37,1 → 11,7 (Martin M1, que
 además perdía la sincronía hasta 68 ms) y 32,7 → 16,2 (Robot 36). En la grabación
 real el desfase máximo de línea bajó de 91 a 0,7 ms. Un golpe o una voz más fuerte
 que el tono sigue estropeando las líneas en que ocurre.
+
+El caso «buena señal en una sala» reproduce otra recepción PD 90 real (19 dB, cola
+de sincronía, ruido de 200–700 Hz): rizado en blanco 10,0 → 3,3 y en negro
+6,8 → 4,3, a cambio de bajar las barras de 2 px del 74 al 65 %. Antes una señal de
+15 dB se veía peor que una de 12 dB (PD 90, luma 12,7 frente a 6,4; ahora 5,0).
+Queda sin corregir el eco corto de los cambios de tramo: unos píxeles de color en
+el borde izquierdo cuando la sala devuelve el tono anterior con mucha fuerza.
 
 ## Pendiente
 
