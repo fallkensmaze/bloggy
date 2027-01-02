@@ -465,6 +465,28 @@ A.1 a 125 y 150 kVp) y el β de 1,8411 del mamógrafo (C.1, hormigón) se usan t
 imprimen. Las curvas de TC se leen de los recuadros de las figuras A.2 y A.3, con tres o
 cuatro cifras significativas.
 
+### Espesor necesario (dimensionamiento)
+
+Con el resultado con blindaje completo, cada método calcula en cada punto el espesor
+**adicional** de un material (`scene.sizingMaterial`, plomo al empezar) que lleva el total
+semanal, con ocupación, hasta el objetivo de diseño P del punto. P nace en 0,02 mGy/semana
+(zona no controlada, NCRP 147 §1.4.2, p. 5); se puede elegir 0,1 (controlada, §1.4.1, p. 4)
+o escribir otro valor. El mismo Δx se supone en **todas** las trayectorias que llegan al
+punto, sobre las capas ya declaradas: K(Δx) = Σ K_c·B_c(Δx) (ec. C.16), resuelta con la
+interpolación de la ec. C.17 y bisección (`shieldingSizing.js`). Los ajustes son los de la
+sección anterior y no se extrapola: si P no se alcanza dentro de x_max se indica, sin número.
+
+La primaria NCRP puede declarar preblindaje por orientación (x_pre, tabla 4.6, p. 44:
+receptor o lateral con mesa; ninguno al empezar). Solo interviene en el dimensionamiento,
+nunca en el resultado con blindaje. Con materiales distintos en una trayectoria, el adicional
+se combina sumando equivalentes en plomo: es práctica del propietario, no un método de NCRP.
+El vidrio plomado se da en mm Pb equivalentes. Ladrillo y «otro» no se pueden dimensionar, y
+el TC solo con plomo u hormigón.
+
+La pantalla redondea el espesor hacia arriba a la centésima de milímetro y lista las barreras
+cruzadas; avisa si alguna trayectoria no cruza ninguna barrera dibujada. Para CSN se usa el
+mismo P en kerma en aire: es una comprobación, no el criterio en dosis de la Guía 5.11.
+
 ### Salidas y validación
 
 Cada método devuelve contribuciones, detalle por orientación, errores y total
@@ -489,8 +511,8 @@ o subdesbordamientos que pudieran producir falsos ceros. Una configuración con
 
 La comparación es **en planta**. El resultado con blindaje atenúa solo por las capas
 declaradas y solo a lo largo de las trayectorias rectas de «Atenuación por barreras». No
-modela alturas, suelo, techo, atenuación del paciente ni del receptor de imagen, ni
-preblindaje; no obtiene espesores necesarios, límites regulatorios, conformidad o
+modela alturas, suelo, techo ni atenuación del paciente o del receptor de imagen (salvo el
+preblindaje declarado, solo al dimensionar); no fija límites regulatorios, conformidad o
 prescripciones. La dirección declarada CSN no equivale al cálculo completo de la Guía
 5.11, y su comprobación Archer no reproduce sus gráficos de transmisión.
 
@@ -504,8 +526,7 @@ Los equipos sin haz en planta tienen límites propios: solo se evalúa su secund
 desde la posición declarada, y la primaria se deja en cero. Tampoco están
 implementados la ruta CTDI del §5.6 (ecuaciones 5.4 y 5.6, ejemplo 1, pp. 96–97), los
 mapas de isodosis del fabricante (§5.6.2 no da fórmula de escalado), la autoprotección
-del gantry, el suelo, el techo, las alturas, las salas de angiografía, ni el
-espesor necesario de barrera. La transmisión de estos equipos sí se aplica con las filas
+del gantry, el suelo, el techo, las alturas ni las salas de angiografía. La transmisión de estos equipos sí se aplica con las filas
 de la tabla C.1 y de las figuras A.2 y A.3 que usan los perfiles; el resto de esas tablas
 no se transcribe.
 
@@ -516,14 +537,11 @@ Siguientes pasos técnicos, cuando se habiliten:
 2. Incorporar datos completos con su aplicabilidad de tensión, espectro, material
    y perfil; conservar las diferencias entre CSN y NCRP y comparar `U` tabulado
    frente a distribución declarada.
-3. Preblindaje (tabla 4.6, p. 44), con su aplicabilidad, y evitar duplicar
-   dispersión/fuga.
-4. Espesor necesario para un objetivo de diseño P/T: inverso de Archer, combinando
-   primaria y secundaria como en la ecuación C.17.
-5. Gráficos de transmisión de GS 5.11 para la comprobación CSN; más distribuciones de
+3. Espesor necesario por barrera (hoy es un único Δx por punto para todas las trayectorias).
+4. Gráficos de transmisión de GS 5.11 para la comprobación CSN; más distribuciones de
    carga (Rad Room con todas las barreras, angiografía); plomo acrílico, que NCRP 147 no
    ajusta.
-6. Validar después el dimensionamiento y las reglas de combinación de barreras con casos
+5. Validar el dimensionamiento y las reglas de combinación de barreras con casos
    independientes revisados. Guardado/exportación requerirán una decisión de producto
    posterior: no forman parte de este taller temporal.
 
@@ -574,6 +592,10 @@ en plomo; vidrio plomado igual que el plomo; comprobación CSN a 100 y 125 kVp; 
 plomo a 140 y 120 kVp; yeso pendiente para TC; puerta que sustituye a la pared; etiqueta del
 plano, y deshacer y rehacer.
 
+`test-shielding-sizing.mjs` comprueba el inverso de Archer con parámetros escritos desde las
+tablas, la suma de varias contribuciones, el preblindaje, el objetivo P y los estados
+pendiente y fuera de rango.
+
 Pasarlas verifica este alcance
-implementado; no valida un dimensionamiento de barreras ni una evaluación con suelo, techo
-o preblindaje.
+implementado; no valida un dimensionamiento frente a casos independientes revisados ni una
+evaluación con suelo o techo.

@@ -398,8 +398,9 @@ const result = (scene, index = 0) => evaluateShielding(scene).points[index];
 const ncrp = scene => result(scene).ncrp;
 const csn = scene => result(scene).csn;
 const withConfiguration = (scene, id, patch) => ({ ...scene, configurations: scene.configurations.map(c => c.id === id ? { ...c, ...patch } : c) });
+// The unshielded part of a result: the sizing, like the shielded part, reads the declared layers on purpose.
 const withoutShielded = value => Array.isArray(value) ? value.map(withoutShielded)
-  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'shielded').map(([key, item]) => [key, withoutShielded(item)])) : value;
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'shielded' && key !== 'sizing').map(([key, item]) => [key, withoutShielded(item)])) : value;
 const PENDING = 'Resultado sin blindaje pendiente.';
 const CLAMPED = 'Espesor por encima del rango representado por NCRP 147: se usa x_max (conservador).';
 const FLOORED = 'Transmisión por debajo del mínimo representado: se usa T_min (conservador).';

@@ -1,4 +1,5 @@
 import { createCsnParameters, getCsnPreset } from './shieldingCsnPresets.js';
+import { DEFAULT_DESIGN_GOAL, applyDesignGoal } from './shieldingSizing.js';
 
 // Selected numerical reference data, not a copy of the NCRP tables.
 // NCRP 147 (2004), Tables 4.3, 4.5 and 4.7, printed pp. 40, 43, 46–47.
@@ -200,6 +201,9 @@ export function createNcrpParameters(id = DEFAULT_NCRP_PRESET, geometry = 'beam'
  * A 'point' configuration is equipment whose primary beam does not travel in the plan; its only
  * position is `position`, where the secondary source sits (patient on the table, breast support
  * or CT isocentre). It has no aperture, no CSN data and no CSN workload share.
+ * A beam starts without preshielding (`preshielding: 'none'`, NCRP 147 Table 4.6, p. 44): it only ever enters the
+ * sizing of its NCRP primary, and it lives on the configuration so that changing the NCRP profile keeps it.
+ * Point equipment has no primary in the plan and no preshielding.
  */
 export function createShieldingConfiguration({ id, name, source, target, csnPresetId, geometry = 'beam', position, ncrpPresetId }) {
   if (geometry === 'point') {
@@ -213,11 +217,15 @@ export function createShieldingConfiguration({ id, name, source, target, csnPres
   const ncrp = createNcrpParameters(presetId, geometry);
   return { id, name, source: { ...source }, target: { ...target }, patient: { ...target },
     patientFollowsTarget: true, apertureDeg: presetAperture(getNcrpPreset(presetId)), apertureMode: 'preset',
-    usePercent: '', usePercentMode: 'automatic', csn: getCsnPreset(csnPresetId) ? createCsnParameters(csnPresetId) : {}, ncrp };
+    usePercent: '', usePercentMode: 'automatic', csn: getCsnPreset(csnPresetId) ? createCsnParameters(csnPresetId) : {}, ncrp,
+    preshielding: 'none' };
 }
 
+// Points start with T = 1 and with the uncontrolled-area design goal, 0.02 mGy/week (NCRP 147 §1.4.2, p. 5): both
+// the conservative choice, both editable.
 export function createShieldingPoint({ id, name, x, y, csnPresetId }) {
-  return { id, name, x, y, csn_occupancy: getCsnPreset(csnPresetId) ? 1 : '', csn_occupancy_type: getCsnPreset(csnPresetId) ? 'full' : 'unset', ncrp_occupancy: 1, ncrp_occupancy_type: 'full' };
+  return { id, name, x, y, csn_occupancy: getCsnPreset(csnPresetId) ? 1 : '', csn_occupancy_type: getCsnPreset(csnPresetId) ? 'full' : 'unset', ncrp_occupancy: 1, ncrp_occupancy_type: 'full',
+    ...applyDesignGoal({}, DEFAULT_DESIGN_GOAL) };
 }
 
 // CT: every group takes its share of the profile's procedures; groups are matched by id.

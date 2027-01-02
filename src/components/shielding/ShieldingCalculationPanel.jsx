@@ -2,6 +2,8 @@ import { allocateCsnWorkload, applyCsnPreset, applyCsnOccupancy, editCsnParamete
 import { shieldedWallCount, shieldingSummary } from '../../utils/shieldingBarriers';
 import { ARCHER_CHECK_KVPS, transmissionFit } from '../../utils/shieldingTransmission';
 import React, { useEffect, useRef } from 'react';
+import { DesignGoalSelector, PreshieldingSelector, SizingMaterialSelector, SizingResult } from './ShieldingSizing';
+import { applyDesignGoal } from '../../utils/shieldingSizing';
 import { NcrpPresetSelector, NcrpOccupancySelector, CsnPresetSelector, CsnOccupancySelector, applyNcrpPresetNamed, pointEquipmentInfo } from './ShieldingDefaults';
 import { allocateNcrpPatients, applyNcrpOccupancy, configurationGeometry, ctGroupSecondaryPerProcedure, editNcrpCtGroup, editNcrpParameter, getNcrpPreset, ncrpPresetLabel } from '../../utils/shieldingPresets';
 
@@ -139,6 +141,7 @@ function MethodResult({ method, title, components, hint, describePoint, shielded
         </div>}
       </section>}
     </div>
+    <SizingResult sizing={method.sizing} title={title} />
     {hint && <p className="shielding-result-hint">{hint}</p>}
     {!!method.errors.length && <details className="shielding-missing-data">
       <summary>Revisar {countLabel(method.errors.length)}</summary>
@@ -172,7 +175,8 @@ export default function ShieldingCalculationPanel({ scene, onChangeScene, result
   const updatePoint = (index, field, value) => onChangeScene({ ...scene,
     points: points.map((point, current) => current === index ? { ...point, [field]: value,
       ...(field === 'ncrp_occupancy' ? { ncrp_occupancy_type: 'manual' } : {}),
-      ...(field === 'csn_occupancy' ? { csn_occupancy_type: 'manual' } : {}) } : point) });
+      ...(field === 'csn_occupancy' ? { csn_occupancy_type: 'manual' } : {}),
+      ...(field === 'design_goal_mGy_per_week' ? { design_goal_type: 'manual' } : {}) } : point) });
   const profileIds = [...new Set(configurations.map(c => c.ncrp?.preset_id).filter(id => getNcrpPreset(id)))];
   const csnPreset = getCsnPreset(scene.csnPresetId);
   const beamCount = configurations.filter(c => configurationGeometry(c) === 'beam').length;
@@ -217,7 +221,8 @@ export default function ShieldingCalculationPanel({ scene, onChangeScene, result
       <strong>En planta · Sin blindaje y con blindaje declarado</strong>
       <p>Muestra el kerma en cada punto sin barreras y, si declaras capas en ellas, también con ellas.
         Las capas atenúan con los ajustes de Archer de NCRP 147 (equivalente en plomo por capa), sin paciente,
-        receptor de imagen ni preblindaje y sin suelo ni techo. Aún no calcula espesores necesarios ni conformidad.</p>
+        receptor de imagen ni suelo ni techo. Además calcula el espesor que falta en cada punto para llegar a su
+        objetivo de diseño P. No evalúa la conformidad de la instalación.</p>
       {declaredBarriers > 0
         ? <p>El blindaje declarado en {declaredBarriers} {declaredBarriers === 1 ? 'barrera' : 'barreras'} se aplica al resultado con blindaje.</p>
         : <p>Sin capas declaradas en las barreras: solo se calcula el resultado sin blindaje.</p>}
@@ -228,6 +233,7 @@ export default function ShieldingCalculationPanel({ scene, onChangeScene, result
       <li className={csnPreset ? 'done' : 'optional'}>{csnPreset ? `CSN 5.11 · ${csnPreset.label}` : 'CSN 5.11 · elige un perfil para calcularlo (opcional)'}</li>
     </ul>
     <CsnPresetSelector scene={scene} onApply={presetId => onChangeScene(applyCsnPreset(scene, presetId))} />
+    <SizingMaterialSelector value={scene.sizingMaterial} onChange={sizingMaterial => onChangeScene({ ...scene, sizingMaterial })} />
     <button className="shielding-calculate-button" type="button" onClick={onCalculate}
       disabled={!ready}>Calcular CSN y NCRP</button>
     {!ready && <p className="shielding-help">Para calcular falta: {readiness.filter(([done]) => !done).map(([, label]) => label).join(' · ')}.</p>}
@@ -333,6 +339,8 @@ export default function ShieldingCalculationPanel({ scene, onChangeScene, result
             </fieldset>;
           }) : (point ? NCRP_POINT_FIELDS : NCRP_FIELDS).map(([key, label, unit]) => <NumberField key={key} label={label} unit={unit}
             context={configuration.name} value={configuration.ncrp?.[key]} onChange={value => updateConfiguration(index, 'ncrp', key, value)} />)}
+          {!point && <PreshieldingSelector configuration={configuration} onChange={preshielding => onChangeScene({ ...scene,
+            configurations: configurations.map((c, i) => i === index ? { ...c, preshielding } : c) })} />}
           {ct && <>
             <label className="shielding-field"><span>Transmisión de TC</span>
               <select aria-label={`Transmisión de TC · ${configuration.name}`} value={configuration.ncrp?.transmission_secondary ?? ''}
@@ -375,7 +383,7 @@ export default function ShieldingCalculationPanel({ scene, onChangeScene, result
       </details>;
       })}
       <details className="shielding-point-data">
-        <summary>Ocupación de los puntos</summary>
+        <summary>Ocupación y objetivo de diseño de los puntos</summary>
         {!points.length && <p>Coloca un punto sobre el plano para evaluarlo.</p>}
         {points.map((point, index) => <fieldset key={point.id ?? index}>
           <legend>{point.name || `Punto ${index + 1}`}</legend>
@@ -387,6 +395,10 @@ export default function ShieldingCalculationPanel({ scene, onChangeScene, result
             context={point.name} value={point.csn_occupancy} onChange={value => updatePoint(index, 'csn_occupancy', value)} />
           <NumberField label="Ocupación T · NCRP" unit="fracción, mayor que 0 y hasta 1" max="1"
             context={point.name} value={point.ncrp_occupancy} onChange={value => updatePoint(index, 'ncrp_occupancy', value)} />
+          <DesignGoalSelector point={point} onChange={type => onChangeScene({ ...scene,
+            points: points.map((p, i) => i === index ? applyDesignGoal(p, type) : p) })} />
+          <NumberField label="Objetivo de diseño P" unit="mGy/semana" context={point.name} value={point.design_goal_mGy_per_week}
+            onChange={value => updatePoint(index, 'design_goal_mGy_per_week', value)} />
         </fieldset>)}
       </details>
       <p className="shielding-help">Perfiles NCRP 147: radiografía (tablas 4.1, 4.3, 4.5 y 4.7), escopia de telemando y mamografía

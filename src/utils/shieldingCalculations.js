@@ -43,6 +43,14 @@
  * number is never computed from an assumption. No patient or receptor attenuation, no preshielding
  * (x_pre, Table 4.6, p. 44) and no floor or ceiling are applied: conservative omissions.
  *
+ * Sizing (`sizing`, added to every method of every point; shieldingSizing.js). Once a method's shielded result is
+ * complete, the additional thickness of `scene.sizingMaterial` that brings its total, with occupancy, down to the point's
+ * design goal P (`point.design_goal_mGy_per_week`) is solved on EVERY path of every non-zero contribution, on top of its
+ * declared layers, each contribution through its own row (eqs. C.16 and C.17, pp. 144–146). Only the NCRP primary of a
+ * drawn beam may add the preshielding its orientation declares (`configuration.preshielding`, Table 4.6, p. 44); the
+ * shielded result never does. The barriers listed for a sizing are every drawn one its paths cross, layered or not,
+ * after the opening rule: that list changes no number.
+ *
  * Explicit scene inputs can come from shieldingPresets.js or user edits. This
  * evaluator never fills or resets missing inputs and does not infer clinical data.
  */
@@ -50,6 +58,7 @@
 import { traceBarriers } from './shieldingGeometry.js';
 import { getShieldingMaterial } from './shieldingBarriers.js';
 import { ARCHER_CHECK_KVPS, TRANSMISSION_MODEL, layeredTransmission, leakageTransmission, transmissionFit } from './shieldingTransmission.js';
+import { NCRP_DESIGN_GOALS, pathFit, preshieldingLayer, requiredThickness } from './shieldingSizing.js';
 
 const PERCENT_TOTAL = 100;
 const PERCENT_SUM_TOLERANCE = 1e-8; // arithmetic tolerance, percentage points
@@ -74,6 +83,13 @@ const LAYERS_MESSAGE = 'No se pudo calcular la transmisión de las capas declara
 const COINCIDENT_MESSAGE = 'Varias barreras con blindaje se cruzan en el mismo punto de la trayectoria (¿paredes superpuestas, o una puerta o ventana que no es paralela a su pared?): se suman todas sus capas.';
 const CLAMPED_MESSAGE = 'Espesor por encima del rango representado por NCRP 147: se usa x_max (conservador).';
 const FLOORED_MESSAGE = 'Transmisión por debajo del mínimo representado: se usa T_min (conservador).';
+const SIZING_PENDING_MESSAGE = 'Dimensionamiento pendiente: falta el resultado con blindaje de este método.';
+const SIZING_MATERIAL_MESSAGE = 'Elige el material del espesor adicional entre los que tienen transmisión en NCRP 147.';
+const SIZING_GOAL_LABEL = 'Objetivo de diseño P del punto (mGy/semana)';
+const SIZING_RANGE_MESSAGE = 'P no se alcanza dentro del rango representado por NCRP 147 (x_max y T_min de cada ajuste): no se extrapola.';
+const SIZING_LIMIT_MESSAGE = 'Con el espesor calculado, alguna trayectoria llega al límite representado (x_max o T_min) y lo usa (conservador).';
+const SIZING_EQUIVALENCE_MESSAGE = 'Hay materiales distintos en una trayectoria: el espesor adicional se combina sumando equivalentes en plomo (práctica del propietario, no un método de NCRP).';
+const PRESHIELDING_LEAD_MESSAGE = 'La tabla 4.6 da x_pre en plomo, hormigón y acero: para este material se usa su valor en plomo, combinado por equivalente en plomo.';
 const ON_BARRIER_MESSAGES = {
   focus: name => `El foco está sobre «${name}»: colócalo a un lado de la barrera.`,
   patient: name => `La entrada al paciente está sobre «${name}»: colócala a un lado de la barrera.`,
@@ -81,7 +97,7 @@ const ON_BARRIER_MESSAGES = {
 };
 const LIMITATIONS = Object.freeze([
   'Evaluación en planta. El resultado sin blindaje es la referencia y no cambia; el resultado con blindaje atenúa cada contribución con las capas declaradas en las barreras que cruza su trayectoria, mediante los ajustes de Archer de NCRP 147 (varios materiales se combinan sumando equivalentes en plomo; sin atenuación del paciente ni del receptor de imagen, sin preblindaje x_pre, sin suelo ni techo) y limitado al espesor y a la transmisión representados en sus figuras.',
-  'No evalúa suelo, techo, alturas, espesores necesarios ni conformidad de una instalación.',
+  'No evalúa suelo, techo, alturas ni conformidad de una instalación. El espesor necesario es un dimensionamiento por punto: el mismo espesor adicional en todas las trayectorias que llegan al punto, hasta su objetivo P y sin extrapolar fuera del rango representado.',
   'CSN: distribución direccional declarada de la carga; sustituye al U tabulado de la guía. No es la evaluación de barreras con U tabulado. Con blindaje es una comprobación de Archer con los ajustes de NCRP 147 a la tensión del perfil (100, 125 o 150 kVp), no los gráficos de GS 5.11; la fuga se atenúa con la exponencial de la capa hemirreductora asintótica a 150 kVp.',
   'NCRP: pacientes propios por configuración, sin aplicarles el porcentaje CSN; secundaria integrada con distancia mínima foco/paciente y coeficiente envolvente declarado.',
   'Resultados de kerma en aire, ponderados por ocupación T. No se convierten a dosis efectiva ni a mSv.',
@@ -478,7 +494,8 @@ const missingFitMessage = (model, name) => model.type === 'archer' && typeof mod
 /**
  * One straight path of one contribution through the declared barriers. `model` is
  * `{ type: 'archer', kind, row }` (NCRP fits) or `{ type: 'leakage' }` (exponential at 150 kVp).
- * Returns the path (always listing the barriers it crosses), its errors and its warnings.
+ * Returns the path (always listing the barriers it crosses), its errors and its warnings and, when it has a
+ * transmission, the fit-material `layers` behind it, which the sizing reuses.
  */
 function evaluatePath(spec, location, context) {
   const { role, from, position, model } = spec;
@@ -509,15 +526,16 @@ function evaluatePath(spec, location, context) {
   }
   if (errors.length) return { path, errors: unique(errors), warnings };
   // No declared layer on the path: nothing attenuates, so B is exactly 1.
-  if (!layers.length) return { path: { ...path, leadEquivalent_mm: model.type === 'leakage' ? null : 0, transmission: 1 }, errors, warnings };
+  if (!layers.length) return { path: { ...path, leadEquivalent_mm: model.type === 'leakage' ? null : 0, transmission: 1 }, errors, warnings, layers };
   const result = model.type === 'leakage' ? leakageTransmission(layers) : layeredTransmission(model.kind, model.row, layers);
   if (!result) return { path, errors: [LAYERS_MESSAGE], warnings };
   if (result.clamped) warnings.push(CLAMPED_MESSAGE);
   if (result.floored) warnings.push(FLOORED_MESSAGE);
-  return { path: { ...path, leadEquivalent_mm: result.leadEquivalent_mm ?? null, transmission: result.transmission }, errors, warnings };
+  return { path: { ...path, leadEquivalent_mm: result.leadEquivalent_mm ?? null, transmission: result.transmission }, errors, warnings, layers };
 }
 
 // One unshielded contribution times the transmission of its path(s); an exact zero needs no path and stays zero.
+// A complete result also carries its sizing `term`: the unshielded value (T applied) and, per path, its model and layers.
 function shieldContribution({ key, label, value, paths }, location, context) {
   if (value === 0) return { key, value: 0, transmission: null, paths: [], errors: [], warnings: [] };
   const evaluated = paths.map(spec => evaluatePath(spec, location, context));
@@ -528,9 +546,12 @@ function shieldContribution({ key, label, value, paths }, location, context) {
   // The path with the most transmission governs: the two paths of a secondary beam may cross different barriers.
   const transmission = Math.max(...evaluated.map(item => item.path.transmission));
   const shielded = safeResult(value * transmission, label, errors, false);
-  return shielded === null ? result : { ...result, value: shielded, transmission };
+  if (shielded === null) return result;
+  const term = { key, value, paths: paths.map((spec, index) => ({ from: spec.from, position: spec.position, model: spec.model, layers: evaluated[index].layers })) };
+  return { ...result, value: shielded, transmission, term };
 }
 
+// The public shielded part of one detail, and the sizing terms of its complete contributions.
 function shieldedDetail(contributions, location, context, extra) {
   const shielded = { status: 'incomplete', errors: [], warnings: [], transmission: {}, paths: [] };
   const results = contributions.map(contribution => shieldContribution(contribution, location, context));
@@ -544,7 +565,7 @@ function shieldedDetail(contributions, location, context, extra) {
   shielded.errors = unique(shielded.errors);
   shielded.warnings = unique(shielded.warnings);
   if (!shielded.errors.length && results.every(item => item.value !== null)) shielded.status = 'complete';
-  return { ...shielded, ...extra };
+  return { shielded: { ...shielded, ...extra }, terms: results.flatMap(item => item.term ? [item.term] : []) };
 }
 
 // Nothing is attenuated from a value that is missing.
@@ -557,7 +578,7 @@ function pendingShielded(keys, extra) {
 function shieldNcrpDetail(configuration, detail, location, context) {
   const data = configuration.ncrp || {};
   const rows = { primary: textOrNull(data.transmission_primary), secondary: textOrNull(data.transmission_secondary) };
-  if (detail.status !== 'complete') return pendingShielded(['primary', 'secondary'], { rows });
+  if (detail.status !== 'complete') return { shielded: pendingShielded(['primary', 'secondary'], { rows }), terms: [] };
   const point = isPointConfiguration(configuration);
   const scratch = [];
   const source = point ? null : readPosition(configuration.source, 'Foco', scratch);
@@ -575,7 +596,7 @@ function shieldNcrpDetail(configuration, detail, location, context) {
 
 function shieldCsnDetail(configuration, detail, location, context) {
   const kvp = readKvp((configuration.csn || {}).kvp);
-  if (detail.status !== 'complete') return pendingShielded(['primary', 'scatter', 'leakage'], { kvp });
+  if (detail.status !== 'complete') return { shielded: pendingShielded(['primary', 'scatter', 'leakage'], { kvp }), terms: [] };
   const scratch = [];
   const source = readPosition(configuration.source, 'Foco', scratch);
   const patient = readPosition(configuration.patient, 'Entrada del haz en el paciente', scratch);
@@ -607,8 +628,118 @@ function aggregateShielded(method, components) {
   return output;
 }
 
+// The details with their shielded part, and the sizing terms of the method, each with its configuration.
 function withShielded(details, configurations, location, shield, context) {
-  return details.map((detail, index) => ({ ...detail, shielded: shield(configurations[index], detail, location, context) }));
+  const terms = [];
+  const shielded = details.map((detail, index) => {
+    const result = shield(configurations[index], detail, location, context);
+    for (const term of result.terms) terms.push({ ...term, configuration: configurations[index], name: detail.name || 'Configuración' });
+    return { ...detail, shielded: result.shielded };
+  });
+  return { details: shielded, terms };
+}
+
+// ---- Sizing: the additional thickness of one material, on every path, that meets the point's design goal P ----
+
+// The material of the added thickness, for the whole scene: one with an NCRP 147 fit (brick and "other" have none).
+function readSizingMaterial(scene) {
+  const material = getShieldingMaterial(scene.sizingMaterial);
+  return material?.ncrp ? { material: material.id, fitMaterial: material.ncrp, errors: [] }
+    : { material: null, fitMaterial: null, errors: [SIZING_MATERIAL_MESSAGE] };
+}
+
+// The goal of one point. Its type is reported only while it matches the tabulated value; any other value is manual.
+function readDesignGoal(point) {
+  const errors = [];
+  const goal = readNumber(point.design_goal_mGy_per_week, SIZING_GOAL_LABEL, errors);
+  const tabulated = NCRP_DESIGN_GOALS.find(item => item.id === point.design_goal_type);
+  const goalType = goal === null ? null : tabulated && tabulated.value === goal ? tabulated.id : 'manual';
+  return { goal, goalType, errors };
+}
+
+// Every drawn barrier, layered or not, that one straight path crosses, after the opening rule: where the added thickness
+// goes. Informational only, it changes no number; null when the path cannot be traced.
+function crossedBarriers(position, location, walls) {
+  const valid = walls.filter(wall => wall && validSegment(wall));
+  let hits;
+  try {
+    hits = traceBarriers(position, location, valid.map((wall, index) => ({ id: index, start: wall.start, end: wall.end })));
+  } catch {
+    return null;
+  }
+  const crossed = hits.filter(hit => hit.kind === 'crossing').map(hit => ({ wall: valid[hit.barrierId], hit }));
+  const plain = crossed.filter(item => !isOpening(item.wall));
+  const replaced = new Set();
+  for (const opening of crossed.filter(item => isOpening(item.wall))) {
+    for (const item of plain) if (opensWall(opening, item)) replaced.add(item.wall);
+  }
+  return crossed.filter(item => !replaced.has(item.wall)).map(item => item.wall);
+}
+
+const SIZING_LABELS = { primary: 'primaria', secondary: 'secundaria', scatter: 'dispersa', leakage: 'fuga' };
+
+/**
+ * Sizing of one method at one point. `terms` come from withShielded; `shielded` is the method's shielded aggregate,
+ * which must be complete. Only the NCRP primary of a drawn beam adds the x_pre its configuration declares.
+ */
+function sizeMethod(method, terms, shielded, inputs, location, walls) {
+  const output = { status: 'incomplete', material: inputs.material, goal_mGy_per_week: inputs.goal, goal_type: inputs.goalType,
+    additional_mm: null, initial_mGy_per_week: null, achieved_mGy_per_week: null, limit_mm: null,
+    contributions: [], barriers: [], pathCount: 0, unbarredPathCount: 0, errors: [...inputs.errors], warnings: [] };
+  // The reasons are repeated here because, without declared layers, the shielded column is not shown.
+  if (shielded.status !== 'complete') output.errors.push(SIZING_PENDING_MESSAGE, ...shielded.errors);
+  if (output.errors.length) {
+    output.errors = unique(output.errors);
+    return output;
+  }
+  const material = inputs.fitMaterial;
+  const solverTerms = [];
+  const crossings = new Map();
+  for (const term of terms) {
+    const label = `${term.name} · ${SIZING_LABELS[term.key] ?? term.key}`;
+    const pre = method === 'ncrp' && term.key === 'primary' ? preshieldingLayer(term.configuration.preshielding, material) : null;
+    if (pre === undefined) output.errors.push(`${label}: preblindaje desconocido; elige ninguno, receptor o lateral (tabla 4.6).`);
+    if (pre?.inLead) output.warnings.push(PRESHIELDING_LEAD_MESSAGE);
+    const extra = pre ? [{ material: pre.material, thickness_mm: pre.thickness_mm }] : [];
+    for (const path of term.paths) {
+      if (!pathFit(path.model, material)) {
+        output.errors.push(typeof path.model.row === 'string' && path.model.row.startsWith('ct-')
+          ? `${label}: NCRP 147 solo da transmisión de TC para plomo y hormigón; dimensiona con plomo, vidrio plomado u hormigón.`
+          : `${label}: NCRP 147 no da transmisión de este material para la fila «${path.model.row}».`);
+      }
+      if (path.model.type === 'archer' && [...path.layers, ...extra].some(layer => layer.material !== material)) output.warnings.push(SIZING_EQUIVALENCE_MESSAGE);
+      output.pathCount += 1;
+      const barriers = crossedBarriers(path.position, location, walls);
+      if (barriers && !barriers.length) output.unbarredPathCount += 1;
+      for (const wall of barriers ?? []) {
+        const entry = crossings.get(wall) ?? { barrierId: wall.id ?? null, name: barrierName(wall), paths: 0 };
+        entry.paths += 1;
+        crossings.set(wall, entry);
+      }
+    }
+    solverTerms.push({ value: term.value, paths: term.paths.map(path => ({ model: path.model, layers: [...path.layers, ...extra] })) });
+    output.contributions.push({ configurationId: term.configuration.id ?? null, name: term.name, key: term.key,
+      unshielded_mGy_per_week: term.value, preshielding: pre ? { option: pre.option, material: pre.material, thickness_mm: pre.thickness_mm } : null,
+      transmission: null, sized_mGy_per_week: null });
+  }
+  output.barriers = [...crossings.values()];
+  output.errors = unique(output.errors);
+  output.warnings = unique(output.warnings);
+  if (output.errors.length) return output;
+  const solution = requiredThickness(solverTerms, inputs.goal, material);
+  if (solution.status === 'incomplete') {
+    output.errors.push(...solution.errors);
+    return output;
+  }
+  Object.assign(output, { status: solution.status, additional_mm: solution.additional_mm, initial_mGy_per_week: solution.initial_mGy_per_week,
+    achieved_mGy_per_week: solution.achieved_mGy_per_week, limit_mm: solution.limit_mm });
+  solution.terms.forEach((part, index) => {
+    output.contributions[index].transmission = part.transmission;
+    output.contributions[index].sized_mGy_per_week = output.contributions[index].unshielded_mGy_per_week * part.transmission;
+  });
+  if (solution.status === 'out_of_range') output.warnings.push(SIZING_RANGE_MESSAGE);
+  else if (solution.terms.some(part => part.clamped || part.floored)) output.warnings.push(SIZING_LIMIT_MESSAGE);
+  return output;
 }
 
 /** Every component returned is in mGy/week with the point's method-specific T applied. */
@@ -629,6 +760,8 @@ export function evaluateShielding(scene = {}) {
     csnErrors.push('Los porcentajes de carga CSN deben sumar 100 %.');
   }
   const shielding = shieldingContext(scene);
+  const walls = Array.isArray(scene.walls) ? scene.walls : [];
+  const sizingMaterial = readSizingMaterial(scene);
   const csnComponents = ['primary_mGy_per_week', 'scatter_mGy_per_week', 'leakage_mGy_per_week'];
   const ncrpComponents = ['primary_mGy_per_week', 'secondary_mGy_per_week'];
   const results = points.map(point => {
@@ -641,11 +774,17 @@ export function evaluateShielding(scene = {}) {
     const ncrpDetails = configurations.map(c => ncrpConfiguration(c, point, ncrpOccupancy, ncrpPointErrors));
     // The shielded part is read only from complete unshielded details, which guarantees valid positions.
     const location = readPosition(point, 'Punto de cálculo', []);
-    const csn = aggregate(withShielded(csnDetails, configurations, location, shieldCsnDetail, shielding), csnComponents, csnPointErrors);
-    const ncrp = aggregate(withShielded(ncrpDetails, configurations, location, shieldNcrpDetail, shielding), ncrpComponents, ncrpPointErrors);
+    const csnShielded = withShielded(csnDetails, configurations, location, shieldCsnDetail, shielding);
+    const ncrpShielded = withShielded(ncrpDetails, configurations, location, shieldNcrpDetail, shielding);
+    const csn = aggregate(csnShielded.details, csnComponents, csnPointErrors);
+    const ncrp = aggregate(ncrpShielded.details, ncrpComponents, ncrpPointErrors);
+    const csnTotal = aggregateShielded(csn, csnComponents);
+    const ncrpTotal = aggregateShielded(ncrp, ncrpComponents);
+    const goal = readDesignGoal(point);
+    const inputs = { ...sizingMaterial, ...goal, errors: [...sizingMaterial.errors, ...goal.errors] };
     return { pointId: point.id, name: point.name,
-      csn: { ...csn, shielded: aggregateShielded(csn, csnComponents) },
-      ncrp: { ...ncrp, shielded: aggregateShielded(ncrp, ncrpComponents) } };
+      csn: { ...csn, shielded: csnTotal, sizing: sizeMethod('csn', csnShielded.terms, csnTotal, inputs, location, walls) },
+      ncrp: { ...ncrp, shielded: ncrpTotal, sizing: sizeMethod('ncrp', ncrpShielded.terms, ncrpTotal, inputs, location, walls) } };
   });
   return { scope: 'planar_unshielded', unit: 'mGy/semana', occupancyApplied: true,
     status: results.length && results.every(p => p.csn.status === 'complete' && p.ncrp.status === 'complete') ? 'complete' : 'incomplete',

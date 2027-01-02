@@ -1,6 +1,9 @@
+import { DEFAULT_SIZING_MATERIAL } from './shieldingSizing.js'
+
 // The workspace has no persistence. History contains immutable in-memory scenes only.
 const COLLECTIONS = { wall: 'walls', room: 'rooms', point: 'points', configuration: 'configurations' }
-export const emptyScene = () => ({ name: 'Mi sala de rayos X', calibrated: true, background: null, rooms: [], walls: [], configurations: [], points: [], csnTotalWorkload: '' })
+// The sizing material is an explicit, editable initial choice: the evaluator never assumes one.
+export const emptyScene = () => ({ name: 'Mi sala de rayos X', calibrated: true, background: null, rooms: [], walls: [], configurations: [], points: [], csnTotalWorkload: '', sizingMaterial: DEFAULT_SIZING_MATERIAL })
 export const newHistory = scene => ({ past: [], present: scene, future: [] })
 export const commitScene = (history, scene) => scene === history.present ? history : ({ past: [...history.past, history.present].slice(-80), present: scene, future: [] })
 export const undoScene = history => !history.past.length ? history : ({ past: history.past.slice(0, -1), present: history.past.at(-1), future: [history.present, ...history.future] })

@@ -12,6 +12,8 @@ import { checkPlanFile, loadPlanImage, openPlanPdf, renderPlanPdf, rotatePlanIma
 import { evaluateShielding } from '../../utils/shieldingCalculations'
 import { DEFAULT_POINT_NCRP_PRESET, configurationGeometry, createShieldingConfiguration, createShieldingPoint, allocateNcrpPatients, applyNcrpOccupancy, ncrpPresetLabel, ncrpPresetsForGeometry } from '../../utils/shieldingPresets'
 import '../../styles/shielding.css'
+import { DesignGoalSelector } from './ShieldingSizing'
+import { applyDesignGoal } from '../../utils/shieldingSizing'
 
 const TOOLS = [
   ['select', 'cursor', 'Seleccionar', 'V'], ['pan', 'arrows-move', 'Mover vista', 'H'],
@@ -399,6 +401,8 @@ export default function ShieldingWorkspace() {
               <NumberField label="Ocupación CSN (T)" value={selected.csn_occupancy} min="0" max="1" onChange={csn_occupancy => patchSelected({ csn_occupancy, csn_occupancy_type: 'manual' })} />
               <NcrpOccupancySelector point={selected} onChange={type => patchSelected(applyNcrpOccupancy(selected, type))} />
               <NumberField label="Ocupación NCRP (T)" value={selected.ncrp_occupancy} min="0" max="1" onChange={ncrp_occupancy => patchSelected({ ncrp_occupancy, ncrp_occupancy_type: 'manual' })} />
+              <DesignGoalSelector point={selected} onChange={type => patchSelected(applyDesignGoal(selected, type))} />
+              <NumberField label="Objetivo P (mGy/semana)" value={selected.design_goal_mGy_per_week} min="0" onChange={design_goal_mGy_per_week => patchSelected({ design_goal_mGy_per_week, design_goal_type: 'manual' })} />
               <div className="sh-point-radiation"><h4>Radiación en este punto</h4>{scene.configurations.map(c => {
                 if (isPointEquipment(c)) return <div key={c.id}><span>{c.name}</span><strong className="sh-state-point">Equipo sin haz en planta</strong><small className="sh-point-note">{pointEquipmentInfo(c.ncrp?.preset_id).note}</small></div>
                 const state = classifyPrimary(selected, { ...c, apertureDeg: numeric(c.apertureDeg) }); return <div key={c.id}><span>{c.name}</span><strong className={`sh-state-${state.status}`}>{state.status === 'inside' ? 'Primaria en planta' : state.status === 'outside' ? 'Fuera del haz en planta' : 'Haz por definir'}</strong></div> })}<p>Dispersión y fuga se evalúan en todas las orientaciones{equipmentCount ? ' y en cada equipo sin haz en planta' : ''}. Las paredes no eliminan una contribución por sí solas.</p></div>

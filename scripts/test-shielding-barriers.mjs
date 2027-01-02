@@ -66,12 +66,12 @@ const scaled = scaleScene(scene, 2)
 assert.equal(scaled.walls[0].shielding[0].thickness_mm, '150')
 assert.equal(scaled.walls[0].end.x, 8)
 
-// Declared layers cannot change an unshielded result: only the `shielded` part reads them.
+// Declared layers cannot change an unshielded result: only the `shielded` part and the sizing built on it read them.
 const c = createShieldingConfiguration({ id: 'c1', name: 'O1', source: { x: 1, y: 1.5 }, target: { x: 3, y: 1.5 } })
 const p = createShieldingPoint({ id: 'p1', name: 'P1', x: 7, y: 1.5 })
 const withPoint = s => allocateNcrpPatients({ ...s, configurations: [c], points: [p] })
 const withoutShielded = value => Array.isArray(value) ? value.map(withoutShielded)
-  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'shielded').map(([key, item]) => [key, withoutShielded(item)])) : value
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'shielded' && key !== 'sizing').map(([key, item]) => [key, withoutShielded(item)])) : value
 const layered = evaluateShielding(withPoint(scene)).points, bare = evaluateShielding(withPoint(base)).points
 assert.deepEqual(withoutShielded(layered), withoutShielded(bare))
 // ...and they do reach the shielded part: the ray crosses 'Pared 2', whose layer is still blank, so that result is pending;
